@@ -356,3 +356,77 @@ export function stepDronePhysics(
 
   return next;
 }
+
+export interface FlightTelemetryExtras {
+  lat: number;
+  lon: number;
+  latFormatted: string;
+  lonFormatted: string;
+  headingDeg: number;
+  cardinal: string;
+  homeDistanceM: number;
+  altitudeAglM: number;
+  altitudeAslM: number;
+  groundSpeedMs: number;
+  groundSpeedKmh: number;
+  remainingFlightMin: number;
+}
+
+const ENV_GPS_ORIGINS: Record<
+  EnvironmentPreset,
+  { lat0: number; lon0: number; baseAsl: number }
+> = {
+  'urban-inspection': { lat0: 37.9601, lon0: 58.3261, baseAsl: 215 },
+  'training-field': { lat0: 37.9345, lon0: 58.2884, baseAsl: 242 },
+  'mountain-valley': { lat0: 37.8612, lon0: 58.0954, baseAsl: 680 },
+};
+
+const CARDINALS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
+
+export function computeFlightTelemetryExtras(
+  state: DroneState,
+  env: EnvironmentPreset
+): FlightTelemetryExtras {
+  const origin = ENV_GPS_ORIGINS[env];
+  const dNorthM = -state.z;
+  const dEastM = state.x;
+
+  const lat = origin.lat0 + dNorthM / 111320;
+  const lon =
+    origin.lon0 + dEastM / (111320 * Math.cos((origin.lat0 * Math.PI) / 180));
+
+  const latFormatted = `${Math.abs(lat).toFixed(5)}° ${lat >= 0 ? 'N' : 'S'}`;
+  const lonFormatted = `${Math.abs(lon).toFixed(5)}° ${lon >= 0 ? 'E' : 'W'}`;
+
+  const rawDeg = ((-state.yaw * 180) / Math.PI) % 360;
+  const normalizedDeg = (rawDeg + 360) % 360;
+  const headingDeg = Math.round(normalizedDeg) % 360;
+  const cardinal = CARDINALS[Math.round(normalizedDeg / 45) % 8];
+
+  const terrainY = groundHeightAt(state.x, state.z, env);
+  const altitudeAglM = Math.max(0, state.y - terrainY - 0.42);
+  const altitudeAslM = origin.baseAsl + terrainY + altitudeAglM;
+  const homeDistanceM = Math.hypot(
+    state.x - LANDING_PAD_POS.x,
+    state.z - LANDING_PAD_POS.z
+  );
+  const groundSpeedMs = Math.hypot(state.vx, state.vz);
+  const groundSpeedKmh = groundSpeedMs * 3.6;
+  const remainingFlightMin = Math.max(0, (state.battery / 100) * 38);
+
+  return {
+    lat,
+    lon,
+    latFormatted,
+    lonFormatted,
+    headingDeg,
+    cardinal,
+    homeDistanceM,
+    altitudeAglM,
+    altitudeAslM,
+    groundSpeedMs,
+    groundSpeedKmh,
+    remainingFlightMin,
+  };
+}
+

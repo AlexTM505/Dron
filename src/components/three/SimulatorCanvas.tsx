@@ -10,12 +10,18 @@ import type {
 } from '../../types/uav';
 import {
   getEnvironmentObstacles,
+  groundHeightAt,
   normalizeGamepadInput,
   stepDronePhysics,
 } from '../../sim/physics';
 import { DjiMavicModel } from './DjiMavicModel';
 import { SimulatorWorld } from './SimulatorWorld';
-import { createRoomEnvTexture, detectSoftwareWebGL, scheduleAfterDraw } from './webglUtils';
+import {
+  createGroundShadowTexture,
+  createRoomEnvTexture,
+  detectSoftwareWebGL,
+  scheduleAfterDraw,
+} from './webglUtils';
 
 interface SimulatorCanvasProps {
   paused: boolean;
@@ -62,6 +68,8 @@ function FlightRig({
 }: FlightRigProps) {
   const { gl, scene, camera, size, advance } = useThree();
   const droneGroupRef = useRef<THREE.Group>(null);
+  const shadowDiscRef = useRef<THREE.Mesh>(null);
+  const shadowMatRef = useRef<THREE.MeshBasicMaterial>(null);
   const stateRef = useRef<DroneState>(initialState);
   const rotorPhaseRef = useRef<number>(0);
   const keysRef = useRef<Set<string>>(new Set());
@@ -70,6 +78,13 @@ function FlightRig({
   const crashNotifiedRef = useRef<boolean>(false);
   const [completedWps, setCompletedWps] = useState<string[]>([]);
   const lastWpCountRef = useRef<number>(0);
+
+  const shadowTex = useMemo(() => createGroundShadowTexture(), []);
+  useEffect(() => {
+    return () => {
+      shadowTex.dispose();
+    };
+  }, [shadowTex]);
 
   // Store latest props/callbacks in refs to avoid tearing down Canvas
   const propsRef = useRef({
@@ -130,7 +145,19 @@ function FlightRig({
     if (!isSoftwareGl) return;
     advance(performance.now());
     gl.render(scene, camera);
-  }, [isSoftwareGl, size.width, size.height, advance, gl, scene, camera]);
+  }, [
+    isSoftwareGl,
+    size.width,
+    size.height,
+    cameraMode,
+    settings.environment,
+    settings.weather,
+    paused,
+    advance,
+    gl,
+    scene,
+    camera,
+  ]);
 
   // Window keyboard listeners with focus-loss key release
   useEffect(() => {
@@ -267,6 +294,16 @@ function FlightRig({
       droneGroupRef.current.rotation.set(-st.pitch, st.yaw, st.roll, 'YXZ');
     }
 
+    // Ground-projected dynamic soft shadow disc (stays grounded as drone climbs)
+    const terrainY = groundHeightAt(st.x, st.z, simSettings.environment);
+    const agl = Math.max(0, st.y - terrainY - 0.42);
+    if (shadowDiscRef.current && shadowMatRef.current) {
+      shadowDiscRef.current.position.set(st.x, terrainY + 0.058, st.z);
+      const shadowScale = 1 + agl * 0.085;
+      shadowDiscRef.current.scale.set(shadowScale, shadowScale, 1);
+      shadowMatRef.current.opacity = Math.max(0.08, 0.78 * Math.exp(-agl * 0.14));
+    }
+
     // Update camera based on CameraMode with exponential damping
     const dampAlpha = 1 - Math.exp(-8.5 * dt);
     const sinY = Math.sin(st.yaw);
@@ -306,10 +343,10 @@ function FlightRig({
 
   return (
     <>
-      <hemisphereLight args={[0xe0f2fe, 0x94a3b8, 0.8]} />
+      <hemisphereLight args={[0xe0f2fe, 0x64748b, 0.85]} />
       <directionalLight
-        position={[35, 55, 25]}
-        intensity={1.55}
+        position={[45, 65, 32]}
+        intensity={1.85}
         color={0xfff7ed}
         castShadow={!isSoftwareGl}
         shadow-mapSize-width={1024}
@@ -320,6 +357,7 @@ function FlightRig({
         shadow-camera-bottom={-45}
         shadow-bias={-0.0005}
       />
+      <directionalLight position={[-35, 25, -40]} intensity={0.55} color={0xbae6fd} />
 
       <SimulatorWorld
         environment={settings.environment}
@@ -330,8 +368,25 @@ function FlightRig({
         completedWaypoints={completedWps}
       />
 
+      {/* Ground-projected dynamic soft shadow */}
+      <mesh
+        ref={shadowDiscRef}
+        position={[0, 0.058, 0]}
+        rotation={[-Math.PI / 2, 0, 0]}
+        visible={cameraMode !== 'fpv'}
+      >
+        <planeGeometry args={[1.65, 1.65]} />
+        <meshBasicMaterial
+          ref={shadowMatRef}
+          map={shadowTex}
+          transparent
+          opacity={0.78}
+          depthWrite={false}
+        />
+      </mesh>
+
       <group ref={droneGroupRef} visible={cameraMode !== 'fpv'}>
-        <DjiMavicModel rotorPhaseRef={rotorPhaseRef} scale={1.15} showContactShadow={true} />
+        <DjiMavicModel rotorPhaseRef={rotorPhaseRef} scale={1.15} showContactShadow={false} />
       </group>
     </>
   );
@@ -381,7 +436,7 @@ export function SimulatorCanvas(props: SimulatorCanvasProps) {
         frameloop={isSoftwareGl ? 'never' : 'always'}
         dpr={isSoftwareGl ? 1 : [1, 2]}
         shadows={!isSoftwareGl}
-        camera={{ position: [0, 2.5, 5.2], fov: 62, near: 0.1, far: 300 }}
+        camera={{ position: [0, 2.5, 5.2], fov: 62, near: 0.1, far: 480 }}
         gl={{
           antialias: !isSoftwareGl,
           preserveDrawingBuffer: true,
@@ -401,3 +456,4 @@ export function SimulatorCanvas(props: SimulatorCanvasProps) {
     </div>
   );
 }
+

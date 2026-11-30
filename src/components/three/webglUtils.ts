@@ -74,26 +74,48 @@ export function createLandingPadTexture(renderer: THREE.WebGLRenderer): THREE.Ca
   canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
 
+  // Weathered dark concrete surface
   ctx.fillStyle = '#334155';
   ctx.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 1800; i++) {
+    const x = (i * 73) % 512;
+    const y = (i * 137) % 512;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.04)' : 'rgba(15,23,42,0.08)';
+    ctx.fillRect(x, y, 2, 2);
+  }
 
-  // Outer safety ring
+  // Outer bevelled safety curb
   ctx.strokeStyle = '#0284c7';
   ctx.lineWidth = 22;
   ctx.beginPath();
-  ctx.arc(256, 256, 210, 0, Math.PI * 2);
+  ctx.arc(256, 256, 212, 0, Math.PI * 2);
   ctx.stroke();
 
   // Inner dashed ring
   ctx.strokeStyle = '#14b8a6';
-  ctx.lineWidth = 6;
+  ctx.lineWidth = 5;
   ctx.setLineDash([18, 12]);
   ctx.beginPath();
   ctx.arc(256, 256, 170, 0, Math.PI * 2);
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // 'H' Heliport / UAV pad mark
+  // Cardinal alignment ticks (N/E/S/W)
+  ctx.fillStyle = '#e2e8f0';
+  for (let a = 0; a < 4; a++) {
+    ctx.save();
+    ctx.translate(256, 256);
+    ctx.rotate((a * Math.PI) / 2);
+    ctx.fillRect(-5, -206, 10, 22);
+    ctx.restore();
+  }
+
+  // 'H' Heliport / UAV pad mark with subtle shadow
+  ctx.fillStyle = 'rgba(15,23,42,0.35)';
+  ctx.fillRect(169, 149, 34, 220);
+  ctx.fillRect(315, 149, 34, 220);
+  ctx.fillRect(169, 241, 180, 36);
+
   ctx.fillStyle = '#f8fafc';
   ctx.fillRect(166, 146, 34, 220);
   ctx.fillRect(312, 146, 34, 220);
@@ -102,6 +124,21 @@ export function createLandingPadTexture(renderer: THREE.WebGLRenderer): THREE.Ca
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  return tex;
+}
+
+export function createGroundShadowTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+  const grad = ctx.createRadialGradient(64, 64, 6, 64, 64, 60);
+  grad.addColorStop(0, 'rgba(15, 23, 42, 0.55)');
+  grad.addColorStop(0.45, 'rgba(15, 23, 42, 0.28)');
+  grad.addColorStop(1, 'rgba(15, 23, 42, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(canvas);
   return tex;
 }
 
@@ -116,12 +153,20 @@ export function createCityMapGroundTexture(renderer: THREE.WebGLRenderer): THREE
   const toPx = (meters: number) => ((meters + 80) / 160) * size;
   const pxLen = (meters: number) => (meters / 160) * size;
 
-  // Base light concrete / urban ground
-  ctx.fillStyle = '#dde5ee';
+  // Base light architectural stone / urban sidewalk ground
+  ctx.fillStyle = '#dbe3ec';
   ctx.fillRect(0, 0, size, size);
 
-  // Subtle urban paving grid inside blocks
-  ctx.strokeStyle = '#cfd9e6';
+  // Subtle aggregate micro-speckle on urban concrete
+  for (let i = 0; i < 4500; i++) {
+    const x = (i * 193) % size;
+    const y = (i * 317) % size;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.16)' : 'rgba(100,116,139,0.08)';
+    ctx.fillRect(x, y, 2, 2);
+  }
+
+  // Architectural stone paving joints inside city blocks
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
   ctx.lineWidth = 1;
   for (let m = -80; m <= 80; m += 4) {
     const p = toPx(m);
@@ -135,7 +180,7 @@ export function createCityMapGroundTexture(renderer: THREE.WebGLRenderer): THREE
     ctx.stroke();
   }
 
-  // Green city park strips & landscaped medians
+  // Landscaped park lawns with multi-tone grass & gravel paths
   const parkZones: [number, number, number, number][] = [
     [-30, -8, 14, 5],
     [16, -8, 14, 5],
@@ -144,15 +189,28 @@ export function createCityMapGroundTexture(renderer: THREE.WebGLRenderer): THREE
     [-30, 26, 14, 6],
     [16, 26, 14, 6],
   ];
-  ctx.fillStyle = '#bbf7d0';
   for (const [x, z, w, d] of parkZones) {
-    ctx.fillRect(toPx(x), toPx(z), pxLen(w), pxLen(d));
-    ctx.strokeStyle = '#86efac';
+    const px = toPx(x);
+    const pz = toPx(z);
+    const pw = pxLen(w);
+    const pd = pxLen(d);
+    const grassGrad = ctx.createLinearGradient(px, pz, px + pw, pz + pd);
+    grassGrad.addColorStop(0, '#86efac');
+    grassGrad.addColorStop(0.5, '#6ee7b7');
+    grassGrad.addColorStop(1, '#4ade80');
+    ctx.fillStyle = grassGrad;
+    ctx.fillRect(px, pz, pw, pd);
+
+    // Subtle stone footpath down middle of park strip
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.72)';
+    ctx.fillRect(px + 2, pz + pd * 0.44, pw - 4, pd * 0.14);
+
+    ctx.strokeStyle = '#22c55e';
     ctx.lineWidth = 2;
-    ctx.strokeRect(toPx(x), toPx(z), pxLen(w), pxLen(d));
+    ctx.strokeRect(px, pz, pw, pd);
   }
 
-  // Sidewalks along main corridors
+  // Asphalt boulevards with curbs, lane tire-wear shading, and road markings
   const drawRoadWithMarkings = (
     axis: 'x' | 'z',
     centerM: number,
@@ -160,23 +218,36 @@ export function createCityMapGroundTexture(renderer: THREE.WebGLRenderer): THREE
     isMainBoulevard: boolean
   ) => {
     const half = widthM / 2;
-    // Concrete curb / sidewalk
+    // Raised concrete curb / sidewalk border
     ctx.fillStyle = '#cbd5e1';
     if (axis === 'x') {
-      ctx.fillRect(toPx(centerM - half - 1.4), 0, pxLen(widthM + 2.8), size);
+      ctx.fillRect(toPx(centerM - half - 1.5), 0, pxLen(widthM + 3.0), size);
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(toPx(centerM - half - 0.18), 0, pxLen(0.18), size);
+      ctx.fillRect(toPx(centerM + half), 0, pxLen(0.18), size);
     } else {
-      ctx.fillRect(0, toPx(centerM - half - 1.4), size, pxLen(widthM + 2.8));
+      ctx.fillRect(0, toPx(centerM - half - 1.5), size, pxLen(widthM + 3.0));
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(0, toPx(centerM - half - 0.18), size, pxLen(0.18));
+      ctx.fillRect(0, toPx(centerM + half), size, pxLen(0.18));
     }
 
-    // Asphalt surface
-    ctx.fillStyle = '#475569';
+    // Dark weathered asphalt surface
+    ctx.fillStyle = '#3b4758';
     if (axis === 'x') {
       ctx.fillRect(toPx(centerM - half), 0, pxLen(widthM), size);
+      // Subtle lane tire-wear shading
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.18)';
+      ctx.fillRect(toPx(centerM - half * 0.62), 0, pxLen(widthM * 0.24), size);
+      ctx.fillRect(toPx(centerM + half * 0.38), 0, pxLen(widthM * 0.24), size);
     } else {
       ctx.fillRect(0, toPx(centerM - half), size, pxLen(widthM));
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.18)';
+      ctx.fillRect(0, toPx(centerM - half * 0.62), size, pxLen(widthM * 0.24));
+      ctx.fillRect(0, toPx(centerM + half * 0.38), size, pxLen(widthM * 0.24));
     }
 
-    // Center line (double amber on main boulevards, dashed white on secondary avenues)
+    // Center line
     ctx.save();
     if (isMainBoulevard) {
       ctx.strokeStyle = '#f59e0b';
@@ -214,15 +285,21 @@ export function createCityMapGroundTexture(renderer: THREE.WebGLRenderer): THREE
     ctx.restore();
   };
 
-  // Secondary ring avenues (at +-36m and +-62m)
   drawRoadWithMarkings('x', -36, 7, false);
   drawRoadWithMarkings('x', 36, 7, false);
   drawRoadWithMarkings('z', -36, 7, false);
   drawRoadWithMarkings('z', 36, 7, false);
 
-  // Main central boulevards
   drawRoadWithMarkings('x', 0, 8.5, true);
   drawRoadWithMarkings('z', 0, 8.5, true);
+
+  // Asphalt aggregate speckle across roadways
+  ctx.fillStyle = 'rgba(241, 245, 249, 0.08)';
+  for (let i = 0; i < 2500; i++) {
+    const rx = (i * 151) % size;
+    const ry = (i * 271) % size;
+    ctx.fillRect(rx, ry, 1.5, 1.5);
+  }
 
   // Zebra crosswalks around major intersections
   const intersections: [number, number][] = [
@@ -246,13 +323,30 @@ export function createCityMapGroundTexture(renderer: THREE.WebGLRenderer): THREE
     }
   }
 
-  // Central Civic Drone Plaza at (0,0)
-  ctx.fillStyle = '#e2e8f0';
+  // Central Civic Drone Plaza at (0,0) with radial paver rings
+  const plazaGrad = ctx.createRadialGradient(
+    toPx(0),
+    toPx(0),
+    pxLen(2.5),
+    toPx(0),
+    toPx(0),
+    pxLen(8.2)
+  );
+  plazaGrad.addColorStop(0, '#cbd5e1');
+  plazaGrad.addColorStop(0.7, '#e2e8f0');
+  plazaGrad.addColorStop(1, '#cbd5e1');
+  ctx.fillStyle = plazaGrad;
   ctx.beginPath();
   ctx.arc(toPx(0), toPx(0), pxLen(8.2), 0, Math.PI * 2);
   ctx.fill();
   ctx.strokeStyle = '#94a3b8';
   ctx.lineWidth = 4;
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(100, 116, 139, 0.35)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(toPx(0), toPx(0), pxLen(5.6), 0, Math.PI * 2);
   ctx.stroke();
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -271,55 +365,86 @@ export function createBuildingFacadeTexture(
   const ctx = canvas.getContext('2d')!;
 
   if (variant === 'glass-blue') {
-    ctx.fillStyle = '#1e3a5f';
+    ctx.fillStyle = '#0f2744';
     ctx.fillRect(0, 0, 256, 512);
-    for (let y = 12; y < 500; y += 28) {
-      for (let x = 10; x < 246; x += 28) {
+    for (let y = 10; y < 502; y += 26) {
+      for (let x = 8; x < 248; x += 26) {
         const lit = (x * 7 + y * 13) % 5 === 0;
-        ctx.fillStyle = lit ? '#bae6fd' : '#38bdf8';
-        ctx.globalAlpha = lit ? 0.85 : 0.45;
+        const paneGrad = ctx.createLinearGradient(x, y, x + 20, y + 18);
+        if (lit) {
+          paneGrad.addColorStop(0, '#e0f2fe');
+          paneGrad.addColorStop(0.6, '#7dd3fc');
+          paneGrad.addColorStop(1, '#38bdf8');
+        } else {
+          paneGrad.addColorStop(0, '#38bdf8');
+          paneGrad.addColorStop(0.55, '#0369a1');
+          paneGrad.addColorStop(1, '#0c4a6e');
+        }
+        ctx.fillStyle = paneGrad;
         ctx.fillRect(x, y, 20, 18);
+        // Specular sky glare streak
+        ctx.fillStyle = 'rgba(255,255,255,0.22)';
+        ctx.fillRect(x + 2, y + 2, 7, 3);
       }
     }
-    ctx.globalAlpha = 1;
-    // Horizontal concrete spandrels
-    ctx.fillStyle = '#64748b';
-    for (let y = 0; y < 512; y += 28) {
+    // Dark anodized spandrels & vertical mullions
+    ctx.fillStyle = '#334155';
+    for (let y = 0; y < 512; y += 26) {
       ctx.fillRect(0, y, 256, 6);
     }
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.55)';
+    for (let x = 0; x < 256; x += 52) {
+      ctx.fillRect(x, 0, 3, 512);
+    }
   } else if (variant === 'modern-slate') {
-    ctx.fillStyle = '#334155';
+    ctx.fillStyle = '#1e293b';
     ctx.fillRect(0, 0, 256, 512);
-    for (let y = 14; y < 498; y += 32) {
-      for (let x = 12; x < 244; x += 36) {
+    for (let y = 12; y < 500; y += 30) {
+      for (let x = 10; x < 246; x += 34) {
         const warm = (x + y) % 3 === 0;
-        ctx.fillStyle = warm ? '#fef3c7' : '#93c5fd';
-        ctx.globalAlpha = warm ? 0.72 : 0.55;
+        const winGrad = ctx.createLinearGradient(x, y, x, y + 20);
+        if (warm) {
+          winGrad.addColorStop(0, '#fef3c7');
+          winGrad.addColorStop(1, '#f59e0b');
+        } else {
+          winGrad.addColorStop(0, '#93c5fd');
+          winGrad.addColorStop(1, '#1d4ed8');
+        }
+        ctx.globalAlpha = warm ? 0.85 : 0.65;
+        ctx.fillStyle = winGrad;
         ctx.fillRect(x, y, 26, 20);
+        ctx.globalAlpha = 1;
       }
     }
-    ctx.globalAlpha = 1;
     ctx.fillStyle = '#475569';
-    for (let y = 0; y < 512; y += 32) {
+    for (let y = 0; y < 512; y += 30) {
       ctx.fillRect(0, y, 256, 8);
     }
   } else {
-    // Limestone civic / residential facade
+    // Limestone civic / residential facade with stone grain and recessed glass
     ctx.fillStyle = '#e2e8f0';
     ctx.fillRect(0, 0, 256, 512);
+    for (let i = 0; i < 900; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(148,163,184,0.18)' : 'rgba(255,255,255,0.25)';
+      ctx.fillRect((i * 41) % 256, (i * 89) % 512, 2, 2);
+    }
     for (let y = 16; y < 496; y += 36) {
       for (let x = 14; x < 242; x += 34) {
-        ctx.fillStyle = '#1e293b';
+        ctx.fillStyle = '#0f172a';
         ctx.fillRect(x, y, 22, 22);
-        ctx.fillStyle = '#38bdf8';
-        ctx.globalAlpha = 0.35;
+        const wGrad = ctx.createLinearGradient(x + 2, y + 2, x + 20, y + 20);
+        wGrad.addColorStop(0, '#7dd3fc');
+        wGrad.addColorStop(1, '#0c4a6e');
+        ctx.fillStyle = wGrad;
         ctx.fillRect(x + 2, y + 2, 18, 18);
-        ctx.globalAlpha = 1;
+        // Window sill shadow
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillRect(x - 1, y + 22, 24, 3);
       }
     }
     ctx.fillStyle = '#cbd5e1';
     for (let y = 0; y < 512; y += 36) {
-      ctx.fillRect(0, y, 256, 7);
+      ctx.fillRect(0, y, 256, 6);
     }
   }
 

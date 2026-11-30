@@ -1,5 +1,8 @@
-import { useMemo } from 'react';
-import { getEnvironmentObstacles, LANDING_PAD_POS } from '../sim/physics';
+import { useEffect, useMemo, useRef } from 'react';
+import { Canvas, useThree } from '@react-three/fiber';
+import * as THREE from 'three';
+import { getEnvironmentObstacles, groundHeightAt, LANDING_PAD_POS } from '../sim/physics';
+import { detectSoftwareWebGL } from './three/webglUtils';
 import type { DroneState, EnvironmentPreset, MissionConfig } from '../types/uav';
 
 interface CityMinimapProps {
@@ -8,136 +11,223 @@ interface CityMinimapProps {
   mission: MissionConfig | null;
 }
 
-export function CityMinimap({ environment, telemetry, mission }: CityMinimapProps) {
+interface MinimapSceneProps {
+  environment: EnvironmentPreset;
+  telemetry: DroneState;
+  mission: MissionConfig | null;
+}
+
+function MinimapScene({ environment, telemetry, mission }: MinimapSceneProps) {
+  const { gl, scene, camera, advance } = useThree();
   const obstacles = useMemo(() => getEnvironmentObstacles(environment), [environment]);
+  const lastRenderTimeRef = useRef(0);
+  const timerRef = useRef<number | null>(null);
+  const isCity = environment === 'urban-inspection';
 
-  // Map world coordinates [-65, +65] meters to SVG [0, 140]
-  const size = 140;
-  const worldSpan = 130;
-  const toSvg = (v: number) => ((v + worldSpan / 2) / worldSpan) * size;
-  const scaleLen = (len: number) => (len / worldSpan) * size;
+  // Position isometric 3D radar camera & render on demand when telemetry/scene updates
+  useEffect(() => {
+    const updateCameraAndDraw = () => {
+      lastRenderTimeRef.current = performance.now();
+      camera.position.set(telemetry.x + 24, 38, telemetry.z + 30);
+      camera.lookAt(telemetry.x, 2, telemetry.z - 6);
+      camera.updateMatrixWorld();
+      advance(performance.now());
+      gl.render(scene, camera);
+    };
 
-  const dx = Math.max(8, Math.min(size - 8, toSvg(telemetry.x)));
-  const dz = Math.max(8, Math.min(size - 8, toSvg(telemetry.z)));
-  const headingDeg = (-telemetry.yaw * 180) / Math.PI;
+    const elapsed = performance.now() - lastRenderTimeRef.current;
+    if (elapsed >= 120) {
+      updateCameraAndDraw();
+    } else {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+      }
+      timerRef.current = window.setTimeout(updateCameraAndDraw, 120 - elapsed);
+    }
 
+    return () => {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+      }
+    };
+  }, [
+    telemetry.x,
+    telemetry.y,
+    telemetry.z,
+    telemetry.yaw,
+    telemetry.completedWaypoints.length,
+    environment,
+    mission?.id,
+    gl,
+    scene,
+    camera,
+    advance,
+  ]);
+
+  return (
+    <>
+      <color attach="background" args={[isCity ? '#dbeafe' : '#e2e8f0']} />
+      <hemisphereLight args={[0xffffff, 0x64748b, 1.1]} />
+      <directionalLight position={[25, 45, 20]} intensity={1.4} color={0xfff7ed} />
+
+      {/* Ground Base */}
+      <mesh position={[0, -0.05, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[160, 160]} />
+        <meshStandardMaterial color={isCity ? 0xe2e8f0 : 0xdbeafe} roughness={0.9} />
+      </mesh>
+
+      {/* 3D City Avenues & Park Strips */}
+      {isCity && (
+        <group position={[0, 0.02, 0]}>
+          {/* Main Central Boulevards */}
+          <mesh rotation={[-Math.PI / 2, 0, 0]}>
+            <planeGeometry args={[8.5, 160]} />
+            <meshStandardMaterial color={0x475569} roughness={0.85} />
+          </mesh>
+          <mesh rotation={[-Math.PI / 2, 0, 0]}>
+            <planeGeometry args={[160, 8.5]} />
+            <meshStandardMaterial color={0x475569} roughness={0.85} />
+          </mesh>
+          {/* Secondary Ring Avenues */}
+          {[-36, 36].map((pos) => (
+            <group key={`ave-${pos}`}>
+              <mesh position={[pos, 0, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+                <planeGeometry args={[7, 160]} />
+                <meshStandardMaterial color={0x64748b} roughness={0.85} />
+              </mesh>
+              <mesh position={[0, 0, pos]} rotation={[-Math.PI / 2, 0, 0]}>
+                <planeGeometry args={[160, 7]} />
+                <meshStandardMaterial color={0x64748b} roughness={0.85} />
+              </mesh>
+            </group>
+          ))}
+          {/* Green Park Blocks */}
+          {[
+            [-23, -5.5, 14, 5],
+            [23, -5.5, 14, 5],
+            [-23, -30.5, 14, 5],
+            [23, -30.5, 14, 5],
+          ].map(([px, pz, pw, pd], i) => (
+            <mesh key={`pk-${i}`} position={[px, 0.04, pz]} rotation={[-Math.PI / 2, 0, 0]}>
+              <planeGeometry args={[pw, pd]} />
+              <meshStandardMaterial color={0x4ade80} roughness={0.9} />
+            </mesh>
+          ))}
+        </group>
+      )}
+
+      {/* 3D Helipad Disc */}
+      <mesh position={[LANDING_PAD_POS.x, 0.08, LANDING_PAD_POS.z]}>
+        <cylinderGeometry args={[LANDING_PAD_POS.radius, LANDING_PAD_POS.radius, 0.12, 20]} />
+        <meshStandardMaterial color={0x0284c7} roughness={0.5} />
+      </mesh>
+
+      {/* Real 3D Extruded Obstacles (Skyscrapers, Towers, Trees, Rocks) */}
+      {obstacles.map((obs, idx) => {
+        const baseY = groundHeightAt(obs.x, obs.z, environment);
+        if (obs.kind === 'tree') {
+          return (
+            <mesh key={obs.id} position={[obs.x, baseY + obs.height * 0.55, obs.z]}>
+              <icosahedronGeometry args={[obs.width * 0.55, 0]} />
+              <meshStandardMaterial color={0x16a34a} roughness={0.85} />
+            </mesh>
+          );
+        }
+        if (obs.kind === 'tower') {
+          return (
+            <mesh key={obs.id} position={[obs.x, baseY + obs.height / 2, obs.z]}>
+              <cylinderGeometry args={[0.7, 1.1, obs.height, 8]} />
+              <meshStandardMaterial color={0xef4444} roughness={0.4} />
+            </mesh>
+          );
+        }
+        if (obs.kind === 'rock') {
+          return (
+            <mesh key={obs.id} position={[obs.x, baseY + obs.height * 0.45, obs.z]}>
+              <dodecahedronGeometry args={[obs.width * 0.5, 0]} />
+              <meshStandardMaterial color={0x94a3b8} roughness={0.9} />
+            </mesh>
+          );
+        }
+        return (
+          <mesh key={obs.id} position={[obs.x, baseY + obs.height / 2, obs.z]}>
+            <boxGeometry args={[obs.width, obs.height, obs.depth]} />
+            <meshStandardMaterial
+              color={idx % 3 === 0 ? 0x0369a1 : idx % 3 === 1 ? 0x334155 : 0x64748b}
+              roughness={0.55}
+              metalness={0.25}
+            />
+          </mesh>
+        );
+      })}
+
+      {/* 3D Mission Waypoint Beacons */}
+      {mission?.waypoints.map((wp) => {
+        const done = telemetry.completedWaypoints.includes(wp.id);
+        return (
+          <mesh key={wp.id} position={[wp.x, wp.y, wp.z]}>
+            <sphereGeometry args={[1.4, 10, 10]} />
+            <meshStandardMaterial
+              color={done ? 0x10b981 : 0x0ea5e9}
+              emissive={done ? 0x10b981 : 0x0284c7}
+              emissiveIntensity={0.8}
+            />
+          </mesh>
+        );
+      })}
+
+      {/* Live 3D Drone Beacon Pointer */}
+      <group
+        position={[telemetry.x, Math.max(1.8, telemetry.y + 1.2), telemetry.z]}
+        rotation={[0, telemetry.yaw, 0]}
+      >
+        <mesh rotation={[-Math.PI / 2, 0, 0]}>
+          <coneGeometry args={[1.8, 4.2, 4]} />
+          <meshStandardMaterial
+            color={0xf97316}
+            emissive={0xf97316}
+            emissiveIntensity={0.9}
+            roughness={0.3}
+          />
+        </mesh>
+      </group>
+    </>
+  );
+}
+
+export function CityMinimap({ environment, telemetry, mission }: CityMinimapProps) {
+  const isSoftwareGl = useMemo(() => detectSoftwareWebGL(), []);
   const isCity = environment === 'urban-inspection';
   const envLabel = isCity
-    ? 'Şäher Kartasy'
+    ? '3D Şäher Kartasy'
     : environment === 'mountain-valley'
-    ? 'Daglyk Jülge'
-    : 'Öwreniş Meýdançasy';
+    ? '3D Daglyk Jülge'
+    : '3D Meýdança';
 
   return (
     <div
       data-testid="city-minimap"
-      className="bg-white/95 border border-slate-200 rounded-xl p-2 shadow-sm w-[156px] hidden sm:block"
+      className="bg-white/95 border border-slate-200 rounded-xl p-2 shadow-sm w-[158px] hidden sm:block"
     >
       <div className="flex items-center justify-between text-[10px] font-semibold text-slate-700 mb-1 px-0.5">
         <span>{envLabel}</span>
-        <span className="font-mono-tabular text-slate-500">N ↑</span>
+        <span className="font-mono-tabular text-sky-700">3D</span>
       </div>
-      <svg
-        width={size}
-        height={size}
-        viewBox={`0 0 ${size} ${size}`}
-        className="rounded-lg border border-slate-200 bg-slate-100 block"
-        aria-label={envLabel}
-      >
-        {/* City streets and green park blocks when City Map is active */}
-        {isCity && (
-          <g>
-            {/* Park strips */}
-            <rect x={toSvg(-30)} y={toSvg(-8)} width={scaleLen(14)} height={scaleLen(5)} fill="#bbf7d0" />
-            <rect x={toSvg(16)} y={toSvg(-8)} width={scaleLen(14)} height={scaleLen(5)} fill="#bbf7d0" />
-            <rect x={toSvg(-30)} y={toSvg(-33)} width={scaleLen(14)} height={scaleLen(5)} fill="#bbf7d0" />
-            <rect x={toSvg(16)} y={toSvg(-33)} width={scaleLen(14)} height={scaleLen(5)} fill="#bbf7d0" />
-
-            {/* Secondary avenues */}
-            <rect x={toSvg(-39.5)} y={0} width={scaleLen(7)} height={size} fill="#64748b" />
-            <rect x={toSvg(32.5)} y={0} width={scaleLen(7)} height={size} fill="#64748b" />
-            <rect x={0} y={toSvg(-39.5)} width={size} height={scaleLen(7)} fill="#64748b" />
-            <rect x={0} y={toSvg(32.5)} width={size} height={scaleLen(7)} fill="#64748b" />
-
-            {/* Main central boulevards */}
-            <rect x={toSvg(-4.25)} y={0} width={scaleLen(8.5)} height={size} fill="#475569" />
-            <rect x={0} y={toSvg(-4.25)} width={size} height={scaleLen(8.5)} fill="#475569" />
-
-            {/* Central Civic Plaza */}
-            <circle cx={toSvg(0)} cy={toSvg(0)} r={scaleLen(8.2)} fill="#e2e8f0" stroke="#94a3b8" strokeWidth="1" />
-          </g>
-        )}
-
-        {/* Landing Pad 'H' */}
-        <circle
-          cx={toSvg(LANDING_PAD_POS.x)}
-          cy={toSvg(LANDING_PAD_POS.z)}
-          r={scaleLen(LANDING_PAD_POS.radius)}
-          fill="#334155"
-          stroke="#0284c7"
-          strokeWidth="1.2"
-        />
-
-        {/* Obstacles / Buildings / Towers / Trees */}
-        {obstacles.map((obs) => {
-          if (obs.kind === 'tree') {
-            return (
-              <circle
-                key={obs.id}
-                cx={toSvg(obs.x)}
-                cy={toSvg(obs.z)}
-                r={Math.max(1.8, scaleLen(obs.width * 0.55))}
-                fill="#16a34a"
-              />
-            );
-          }
-          if (obs.kind === 'tower') {
-            return (
-              <circle
-                key={obs.id}
-                cx={toSvg(obs.x)}
-                cy={toSvg(obs.z)}
-                r={2.5}
-                fill="#ef4444"
-              />
-            );
-          }
-          return (
-            <rect
-              key={obs.id}
-              x={toSvg(obs.x - obs.width / 2)}
-              y={toSvg(obs.z - obs.depth / 2)}
-              width={Math.max(3, scaleLen(obs.width))}
-              height={Math.max(3, scaleLen(obs.depth))}
-              rx={1}
-              fill={obs.kind === 'building' ? '#1e293b' : '#94a3b8'}
-              stroke="#cbd5e1"
-              strokeWidth="0.6"
-            />
-          );
-        })}
-
-        {/* Waypoints */}
-        {mission?.waypoints.map((wp) => {
-          const done = telemetry.completedWaypoints.includes(wp.id);
-          return (
-            <circle
-              key={wp.id}
-              cx={toSvg(wp.x)}
-              cy={toSvg(wp.z)}
-              r={3.2}
-              fill={done ? '#10b981' : '#0ea5e9'}
-              stroke="#ffffff"
-              strokeWidth="1"
-            />
-          );
-        })}
-
-        {/* Live DJI Drone Heading Marker */}
-        <g transform={`translate(${dx}, ${dz}) rotate(${headingDeg})`}>
-          <polygon points="0,-6 4.5,5 0,2.5 -4.5,5" fill="#f97316" stroke="#ffffff" strokeWidth="1" />
-        </g>
-      </svg>
+      <div className="w-[140px] h-[140px] rounded-lg overflow-hidden border border-slate-200 bg-slate-100">
+        <Canvas
+          frameloop="never"
+          dpr={1}
+          camera={{ position: [24, 38, 30], fov: 46, near: 1, far: 260 }}
+          gl={{
+            antialias: !isSoftwareGl,
+            preserveDrawingBuffer: true,
+            toneMapping: THREE.ACESFilmicToneMapping,
+            toneMappingExposure: 1.05,
+          }}
+        >
+          <MinimapScene environment={environment} telemetry={telemetry} mission={mission} />
+        </Canvas>
+      </div>
     </div>
   );
 }

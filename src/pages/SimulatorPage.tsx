@@ -5,16 +5,22 @@ import {
   CheckCircle2,
   Compass,
   Gauge,
+  MapPin,
+  Navigation,
   Pause,
   Play,
   RotateCcw,
+  Satellite,
   Sliders,
   TriangleAlert,
   Wind,
 } from 'lucide-react';
 import { SimulatorCanvas } from '../components/three/SimulatorCanvas';
 import { CityMinimap } from '../components/CityMinimap';
-import { createInitialDroneState, groundHeightAt } from '../sim/physics';
+import {
+  computeFlightTelemetryExtras,
+  createInitialDroneState,
+} from '../sim/physics';
 import { formatFlightTimer } from '../utils/filtering';
 import type {
   CameraMode,
@@ -168,11 +174,18 @@ export function SimulatorPage({
     [activeMission?.id, onRecordFlight]
   );
 
-  const terrainY = groundHeightAt(telemetry.x, telemetry.z, settings.environment);
-  const altitudeAgl = Math.max(0, telemetry.y - terrainY - 0.42);
-  const groundSpeed = Math.hypot(telemetry.vx, telemetry.vz);
+  const telemetryExtras = useMemo(
+    () => computeFlightTelemetryExtras(telemetry, settings.environment),
+    [telemetry, settings.environment]
+  );
   const pitchDeg = Math.round((telemetry.pitch * 180) / Math.PI);
   const rollDeg = Math.round((telemetry.roll * 180) / Math.PI);
+  const batteryBarColor =
+    telemetry.battery < 20
+      ? 'bg-red-500'
+      : telemetry.battery < 45
+      ? 'bg-amber-500'
+      : 'bg-teal-500';
 
   const setHoldControl = (field: keyof SimControlInput, val: number) => {
     setTouchInput((prev) => ({ ...prev, [field]: val }));
@@ -192,16 +205,16 @@ export function SimulatorPage({
       className="flex flex-col h-[calc(100vh-4rem)] min-h-[580px] bg-slate-100 relative overflow-hidden"
     >
       {/* Top Simulator Toolbar */}
-      <div className="bg-white border-b border-slate-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 z-20 shrink-0">
-        <div className="flex items-center gap-3 flex-wrap">
-          <label htmlFor="mission-select" className="text-xs font-semibold text-slate-600">
+      <div className="bg-white border-b border-slate-200 px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 z-20 shrink-0">
+        <div className="flex items-center gap-2 sm:gap-3 flex-wrap min-w-0 w-full lg:w-auto">
+          <label htmlFor="mission-select" className="text-xs font-semibold text-slate-600 shrink-0">
             Missiýa:
           </label>
           <select
             id="mission-select"
             value={selectedMissionId}
             onChange={(e) => handleSelectMission(e.target.value)}
-            className="text-sm font-medium bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500"
+            className="text-xs sm:text-sm font-medium bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500 min-w-0 max-w-full flex-1 sm:flex-initial sm:max-w-[260px]"
           >
             {missions.map((m) => (
               <option key={m.id} value={m.id}>
@@ -210,7 +223,7 @@ export function SimulatorPage({
             ))}
           </select>
 
-          <label htmlFor="env-select" className="text-xs font-semibold text-slate-600 hidden sm:inline">
+          <label htmlFor="env-select" className="text-xs font-semibold text-slate-600 hidden sm:inline shrink-0">
             Karta:
           </label>
           <select
@@ -219,14 +232,14 @@ export function SimulatorPage({
             onChange={(e) =>
               setSettings((s) => ({ ...s, environment: e.target.value as EnvironmentPreset }))
             }
-            className="text-sm font-medium bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500"
+            className="text-xs sm:text-sm font-medium bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500"
           >
             <option value="urban-inspection">Şäher kartasy</option>
             <option value="training-field">Öwreniş meýdançasy</option>
             <option value="mountain-valley">Daglyk jülge</option>
           </select>
 
-          <span className="text-xs text-slate-500 hidden xl:inline">
+          <span className="text-xs text-slate-500 hidden 2xl:inline">
             {settings.assistMode === 'training'
               ? 'DJI Öwreniş režimi (Awto-stabil)'
               : settings.assistMode === 'stabilized'
@@ -236,7 +249,7 @@ export function SimulatorPage({
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
           <button
             type="button"
             onClick={() =>
@@ -244,7 +257,7 @@ export function SimulatorPage({
                 prev === 'third-person' ? 'fpv' : prev === 'fpv' ? 'overhead' : 'third-person'
               )
             }
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 whitespace-nowrap shrink-0"
           >
             <Camera className="w-3.5 h-3.5 text-sky-600" />
             {cameraMode === 'third-person'
@@ -257,7 +270,7 @@ export function SimulatorPage({
           <button
             type="button"
             onClick={() => setPaused((p) => !p)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 whitespace-nowrap shrink-0"
           >
             {paused ? <Play className="w-3.5 h-3.5 text-teal-600" /> : <Pause className="w-3.5 h-3.5 text-slate-700" />}
             {paused ? 'Dowam et' : 'Duruz'}
@@ -266,7 +279,7 @@ export function SimulatorPage({
           <button
             type="button"
             onClick={handleRestart}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 whitespace-nowrap shrink-0"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             Täzeden
@@ -275,7 +288,7 @@ export function SimulatorPage({
           <button
             type="button"
             onClick={() => setShowSettings((s) => !s)}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold whitespace-nowrap shrink-0 ${
+            className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border text-xs font-semibold whitespace-nowrap shrink-0 ${
               showSettings
                 ? 'bg-sky-50 border-sky-300 text-sky-800'
                 : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-50'
@@ -302,19 +315,19 @@ export function SimulatorPage({
         />
 
         {/* Flight HUD Overlay (No backdrop-blur over WebGL!) */}
-        <div className="pointer-events-none absolute inset-0 p-4 flex flex-col justify-between z-10">
+        <div className="pointer-events-none absolute inset-0 p-3 sm:p-4 flex flex-col justify-between z-10">
           {/* Top HUD Row */}
-          <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-2">
             {/* Mission Progress */}
             {activeMission && (
-              <div className="bg-white/95 border border-slate-200 rounded-xl px-4 py-3 max-w-xs shadow-sm">
-                <div className="text-[11px] font-semibold text-sky-700">
+              <div className="bg-white/95 border border-slate-200 rounded-xl px-3 py-2 max-w-[215px] shadow-sm hidden md:block shrink-0">
+                <div className="text-[10px] font-semibold text-sky-700 uppercase tracking-wide">
                   Missiýa Maksatnamasy
                 </div>
-                <div className="text-xs font-medium text-slate-800 mt-0.5">
+                <div className="text-xs font-medium text-slate-800 mt-0.5 line-clamp-2">
                   {activeMission.objectiveSummary}
                 </div>
-                <div className="mt-2 flex items-center justify-between text-xs text-slate-600 font-mono-tabular">
+                <div className="mt-1 flex items-center justify-between text-[11px] text-slate-600 font-mono-tabular">
                   <span>
                     Nokatlar: {telemetry.completedWaypoints.length} / {activeMission.waypoints.length}
                   </span>
@@ -323,17 +336,72 @@ export function SimulatorPage({
               </div>
             )}
 
-            {/* Primary Aviation Telemetry Strip */}
-            <div className="bg-white/95 border border-slate-200 rounded-xl px-4 py-2.5 shadow-sm flex items-center gap-5 flex-wrap">
+            {/* Center Aviation Compass Tape & GNSS Status */}
+            <div className="bg-slate-900/90 text-white border border-slate-700 rounded-xl px-3 py-1.5 shadow-sm hidden xl:flex flex-col items-center gap-0.5 min-w-[195px] shrink-0">
+              <div className="flex items-center justify-between w-full text-[10px] font-mono-tabular text-sky-300">
+                <span className="inline-flex items-center gap-1">
+                  <Satellite className="w-3 h-3 text-teal-400" />
+                  RTK · 18 SAT
+                </span>
+                <span data-testid="hud-distance">
+                  H: {telemetryExtras.homeDistanceM.toFixed(1)} m
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <Navigation className="w-3 h-3 text-teal-400" />
+                <span
+                  data-testid="hud-heading"
+                  className="text-sm font-bold font-mono-tabular tracking-wider"
+                >
+                  {String(telemetryExtras.headingDeg).padStart(3, '0')}° {telemetryExtras.cardinal}
+                </span>
+              </div>
+              {/* Compass Degree Scale Tape (cleanly spaced ticks) */}
+              <svg width="176" height="18" viewBox="-88 0 176 18" aria-hidden="true">
+                <line x1="-80" y1="15" x2="80" y2="15" stroke="#475569" strokeWidth="1" />
+                {[-30, 0, 30].map((offset) => {
+                  const deg = ((telemetryExtras.headingDeg + offset) % 360 + 360) % 360;
+                  const xPos = offset * 2.1;
+                  return (
+                    <g key={offset} transform={`translate(${xPos}, 0)`}>
+                      <line
+                        x1="0"
+                        y1={offset === 0 ? 10 : 12}
+                        x2="0"
+                        y2="16"
+                        stroke={offset === 0 ? '#2dd4bf' : '#94a3b8'}
+                        strokeWidth={offset === 0 ? 2 : 1}
+                      />
+                      <text
+                        x="0"
+                        y="8"
+                        textAnchor="middle"
+                        fill={offset === 0 ? '#2dd4bf' : '#cbd5e1'}
+                        fontSize="7"
+                        fontFamily="monospace"
+                      >
+                        {String(deg).padStart(3, '0')}°
+                      </text>
+                    </g>
+                  );
+                })}
+              </svg>
+            </div>
+
+            {/* Primary Real-Time Flight Telemetry Console */}
+            <div className="bg-white/95 border border-slate-200 rounded-xl px-3 py-2 shadow-sm grid grid-cols-3 sm:flex sm:items-center gap-2.5 sm:gap-3.5 w-full md:w-auto shrink-0">
               <div>
                 <div className="text-[10px] font-medium text-slate-500 flex items-center gap-1">
                   <Compass className="w-3 h-3 text-sky-600" /> Belentlik
                 </div>
                 <div
                   data-testid="hud-altitude"
-                  className="text-base font-bold text-slate-900 font-mono-tabular"
+                  className="text-sm font-bold text-slate-900 font-mono-tabular leading-tight"
                 >
-                  {altitudeAgl.toFixed(1)} m
+                  {telemetryExtras.altitudeAglM.toFixed(1)} m
+                </div>
+                <div className="text-[10px] text-slate-500 font-mono-tabular">
+                  ASL {Math.round(telemetryExtras.altitudeAslM)} m
                 </div>
               </div>
 
@@ -343,46 +411,71 @@ export function SimulatorPage({
                 </div>
                 <div
                   data-testid="hud-speed"
-                  className="text-base font-bold text-slate-900 font-mono-tabular"
+                  className="text-sm font-bold text-slate-900 font-mono-tabular leading-tight"
                 >
-                  {groundSpeed.toFixed(1)} m/s
+                  {telemetryExtras.groundSpeedMs.toFixed(1)} m/s
+                </div>
+                <div className="text-[10px] text-slate-500 font-mono-tabular">
+                  {telemetryExtras.groundSpeedKmh.toFixed(0)} km/sag · V:{telemetry.vy >= 0 ? '+' : ''}
+                  {telemetry.vy.toFixed(1)}
                 </div>
               </div>
 
-              <div>
-                <div className="text-[10px] font-medium text-slate-500">Dik Tizlik</div>
-                <div className="text-base font-bold text-slate-900 font-mono-tabular">
-                  {telemetry.vy >= 0 ? '+' : ''}
-                  {telemetry.vy.toFixed(1)} m/s
-                </div>
-              </div>
-
-              <div>
+              {/* Real-Time GPS Coordinates */}
+              <div className="col-span-2 sm:col-span-1">
                 <div className="text-[10px] font-medium text-slate-500 flex items-center gap-1">
-                  <Battery className="w-3 h-3 text-teal-600" /> Batareýa
+                  <MapPin className="w-3 h-3 text-teal-600" /> GPS Koordinatlary
+                </div>
+                <div
+                  data-testid="hud-gps"
+                  className="text-[11px] sm:text-xs font-bold text-slate-900 font-mono-tabular leading-tight"
+                >
+                  <div>{telemetryExtras.latFormatted}</div>
+                  <div className="text-slate-600">{telemetryExtras.lonFormatted}</div>
+                </div>
+              </div>
+
+              {/* Battery Level + Visual Fill Bar + Est. Flight Time */}
+              <div className="min-w-[96px]">
+                <div className="text-[10px] font-medium text-slate-500 flex items-center justify-between gap-1">
+                  <span className="inline-flex items-center gap-1">
+                    <Battery className="w-3 h-3 text-teal-600" /> Batareýa
+                  </span>
+                  <span className="font-mono-tabular text-slate-600">
+                    ~{Math.round(telemetryExtras.remainingFlightMin)}m
+                  </span>
                 </div>
                 <div
                   data-testid="hud-battery"
-                  className={`text-base font-bold font-mono-tabular ${
+                  className={`text-xs sm:text-sm font-bold font-mono-tabular leading-tight ${
                     telemetry.battery < 25 ? 'text-red-600' : 'text-slate-900'
                   }`}
                 >
                   {Math.round(telemetry.battery)}% · {telemetry.voltage.toFixed(1)}V
                 </div>
+                <div className="mt-1 h-1.5 w-full bg-slate-200 rounded-full overflow-hidden">
+                  <div
+                    className={`h-full ${batteryBarColor} transition-all duration-150`}
+                    style={{ width: `${Math.max(0, Math.min(100, telemetry.battery))}%` }}
+                  />
+                </div>
               </div>
 
               <div>
                 <div className="text-[10px] font-medium text-slate-500">Uçuş Wagty</div>
-                <div className="text-base font-bold text-slate-900 font-mono-tabular">
+                <div className="text-sm font-bold text-slate-900 font-mono-tabular leading-tight">
                   {formatFlightTimer(telemetry.flightTimeSec)}
+                </div>
+                <div className="text-[10px] text-slate-500 font-mono-tabular xl:hidden">
+                  {String(telemetryExtras.headingDeg).padStart(3, '0')}° {telemetryExtras.cardinal} · H:{telemetryExtras.homeDistanceM.toFixed(0)}m
                 </div>
               </div>
 
-              <div className="hidden md:block">
+              <div className="hidden 2xl:block">
                 <div className="text-[10px] font-medium text-slate-500 flex items-center gap-1">
                   <Wind className="w-3 h-3 text-slate-500" /> Şemal
                 </div>
-                <div className="text-sm font-semibold text-slate-800 font-mono-tabular">
+                <div className="text-xs font-semibold text-slate-800 font-mono-tabular">
                   {settings.weather === 'windy'
                     ? Math.max(settings.windSpeed, 6.5).toFixed(1)
                     : settings.windSpeed.toFixed(1)}{' '}
@@ -392,27 +485,68 @@ export function SimulatorPage({
             </div>
           </div>
 
-          {/* Center Artificial Horizon (FPV & Pitch/Roll gauge) */}
+          {/* Center Artificial Horizon (FPV Pitch Ladder & Roll Gauge) */}
           <div className="flex items-center justify-center">
             <svg
-              width="120"
-              height="120"
-              viewBox="-60 -60 120 120"
-              className="opacity-70"
+              width="148"
+              height="148"
+              viewBox="-74 -74 148 148"
+              className="opacity-75"
               aria-hidden="true"
             >
-              <circle cx="0" cy="0" r="46" fill="none" stroke="#0284c7" strokeWidth="1" strokeDasharray="3 4" />
-              <g transform={`rotate(${rollDeg}) translate(0, ${Math.max(-24, Math.min(24, pitchDeg * 0.8))})`}>
-                <line x1="-28" y1="0" x2="-8" y2="0" stroke="#0284c7" strokeWidth="2" />
-                <line x1="8" y1="0" x2="28" y2="0" stroke="#0284c7" strokeWidth="2" />
+              <circle
+                cx="0"
+                cy="0"
+                r="54"
+                fill="none"
+                stroke="#0284c7"
+                strokeWidth="1"
+                strokeDasharray="3 4"
+              />
+              {/* Top bank reference triangle */}
+              <polygon points="0,-52 -4,-59 4,-59" fill="#0d9488" />
+              <g
+                transform={`rotate(${rollDeg}) translate(0, ${Math.max(
+                  -26,
+                  Math.min(26, pitchDeg * 0.9)
+                )})`}
+              >
+                {/* +10 deg pitch bar */}
+                <line x1="-18" y1="-14" x2="-6" y2="-14" stroke="#38bdf8" strokeWidth="1.2" />
+                <line x1="6" y1="-14" x2="18" y2="-14" stroke="#38bdf8" strokeWidth="1.2" />
+                {/* 0 deg artificial horizon wings */}
+                <line x1="-34" y1="0" x2="-10" y2="0" stroke="#0284c7" strokeWidth="2.2" />
+                <line x1="10" y1="0" x2="34" y2="0" stroke="#0284c7" strokeWidth="2.2" />
+                <line x1="-10" y1="0" x2="-10" y2="5" stroke="#0284c7" strokeWidth="1.8" />
+                <line x1="10" y1="0" x2="10" y2="5" stroke="#0284c7" strokeWidth="1.8" />
+                {/* -10 deg pitch bar (dashed) */}
+                <line
+                  x1="-18"
+                  y1="14"
+                  x2="-6"
+                  y2="14"
+                  stroke="#38bdf8"
+                  strokeWidth="1.2"
+                  strokeDasharray="3 2"
+                />
+                <line
+                  x1="6"
+                  y1="14"
+                  x2="18"
+                  y2="14"
+                  stroke="#38bdf8"
+                  strokeWidth="1.2"
+                  strokeDasharray="3 2"
+                />
               </g>
-              <circle cx="0" cy="0" r="2.5" fill="#0d9488" />
+              {/* Fixed boresight */}
+              <circle cx="0" cy="0" r="2.6" fill="#0d9488" />
             </svg>
           </div>
 
           {/* Bottom Controls Bar + Live City Minimap + On-Screen Flight Pad */}
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div className="flex flex-col items-start gap-2">
+          <div className="flex flex-wrap items-end justify-between gap-2 sm:gap-3">
+            <div className="hidden sm:flex flex-col items-start gap-2">
               <CityMinimap
                 environment={settings.environment}
                 telemetry={telemetry}

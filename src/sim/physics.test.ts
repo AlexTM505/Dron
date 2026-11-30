@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   checkObstacleCollision,
+  computeFlightTelemetryExtras,
   createInitialDroneState,
   getEnvironmentObstacles,
   stepDronePhysics,
@@ -125,3 +126,31 @@ test('urban-inspection city map keeps landing pad and default city waypoints uno
     );
   }
 });
+
+test('computeFlightTelemetryExtras maps North (-Z), East (+X), and yaw heading accurately', () => {
+  const originState = createInitialDroneState();
+  const originTelemetry = computeFlightTelemetryExtras(originState, 'urban-inspection');
+  assert.equal(originTelemetry.headingDeg, 0);
+  assert.equal(originTelemetry.cardinal, 'N');
+  assert.equal(originTelemetry.homeDistanceM, 0);
+  assert.equal(originTelemetry.altitudeAglM, 0);
+  assert.equal(originTelemetry.remainingFlightMin, 38);
+
+  const movedState = createInitialDroneState();
+  movedState.x = 30; // East (+X)
+  movedState.z = -40; // North (-Z)
+  movedState.y = 12.42; // 12m AGL
+  movedState.vx = 6;
+  movedState.vz = 8; // 10 m/s = 36 km/h
+  movedState.yaw = -Math.PI / 2; // Turned 90° clockwise -> East
+
+  const movedTelemetry = computeFlightTelemetryExtras(movedState, 'urban-inspection');
+  assert.ok(movedTelemetry.lat > originTelemetry.lat, 'Moving -Z must increase latitude (North)');
+  assert.ok(movedTelemetry.lon > originTelemetry.lon, 'Moving +X must increase longitude (East)');
+  assert.equal(movedTelemetry.headingDeg, 90);
+  assert.equal(movedTelemetry.cardinal, 'E');
+  assert.ok(Math.abs(movedTelemetry.homeDistanceM - 50) < 0.01);
+  assert.ok(Math.abs(movedTelemetry.altitudeAglM - 12) < 0.01);
+  assert.ok(Math.abs(movedTelemetry.groundSpeedKmh - 36) < 0.01);
+});
+
