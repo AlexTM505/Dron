@@ -530,14 +530,14 @@ export function scheduleAfterDraw(
     const poll = () => {
       const status = sync ? gl.getSyncParameter(sync, gl.SYNC_STATUS) : gl.SIGNALED;
       if (status === gl.UNSIGNALED) {
-        registerHandle(window.setTimeout(poll, 5));
+        registerHandle(window.setTimeout(poll, 4));
       } else {
         if (sync) gl.deleteSync(sync);
-        registerHandle(window.setTimeout(cb, 80));
+        registerHandle(window.setTimeout(cb, 16));
       }
     };
-    registerHandle(window.setTimeout(poll, 5));
+    registerHandle(window.setTimeout(poll, 4));
   } else {
-    registerHandle(window.setTimeout(cb, 80));
+    registerHandle(window.setTimeout(cb, 16));
   }
 }

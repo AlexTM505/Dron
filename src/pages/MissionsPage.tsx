@@ -31,7 +31,7 @@ export function MissionsPage({
           Okuw we Simulýasiýa Missiýalary
         </h1>
         <p className="text-sm text-slate-600 mt-1">
-          Howpsuz raýat uçuş endiklerini ösdürmek üçin 9 sany interaktiw 3D okuw ssenariýasy.
+          Harby talyplaryň ýaragsyz FPV uçuş, navigasiýa we gözegçilik endiklerini ösdürmek üçin 9 sany interaktiw 3D okuw ssenariýasy.
         </p>
       </div>
 

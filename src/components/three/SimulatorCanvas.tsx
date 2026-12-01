@@ -14,7 +14,19 @@ import {
   normalizeGamepadInput,
   stepDronePhysics,
 } from '../../sim/physics';
+import {
+  checkTargetStrike,
+  computeChaseInput,
+  createInitialTargetGameState,
+  findNearestActiveTarget,
+  stepTargets,
+  type ExplosionEvent,
+  type SimTarget,
+  type TargetGameState,
+} from '../../sim/targets';
 import { DjiMavicModel } from './DjiMavicModel';
+import { playExplosionSound } from './ExplosionEffect';
+import { GlbDroneModel } from './GlbDroneModel';
 import { SimulatorWorld } from './SimulatorWorld';
 import {
   createGroundShadowTexture,
@@ -29,10 +41,17 @@ interface SimulatorCanvasProps {
   settings: SimSettings;
   mission: MissionConfig | null;
   resetToken: number;
+  waveToken?: number;
+  autoChaseActive?: boolean;
+  selectedTargetId?: string | null;
   externalTouchInput: SimControlInput;
   onTelemetryUpdate: (state: DroneState) => void;
+  onTargetGameUpdate?: (game: TargetGameState) => void;
   onMissionComplete: (state: DroneState) => void;
   onCrash: (state: DroneState) => void;
+  onDroneModelStatusChange?: (status: 'loading' | 'ready' | 'error') => void;
+  onTankModelStatusChange?: (status: 'loading' | 'ready' | 'error') => void;
+  onVehicleModelStatusChange?: (status: 'loading' | 'ready' | 'error') => void;
 }
 
 const _camTargetPos = new THREE.Vector3();
@@ -45,11 +64,18 @@ interface FlightRigProps {
   settings: SimSettings;
   mission: MissionConfig | null;
   resetToken: number;
+  waveToken: number;
+  autoChaseActive: boolean;
+  selectedTargetId: string | null;
   isSoftwareGl: boolean;
   externalTouchInput: SimControlInput;
   onTelemetryUpdate: (state: DroneState) => void;
+  onTargetGameUpdate?: (game: TargetGameState) => void;
   onMissionComplete: (state: DroneState) => void;
   onCrash: (state: DroneState) => void;
+  onDroneModelStatusChange?: (status: 'loading' | 'ready' | 'error') => void;
+  onTankModelStatusChange?: (status: 'loading' | 'ready' | 'error') => void;
+  onVehicleModelStatusChange?: (status: 'loading' | 'ready' | 'error') => void;
   initialState: DroneState;
 }
 
@@ -59,25 +85,48 @@ function FlightRig({
   settings,
   mission,
   resetToken,
+  waveToken,
+  autoChaseActive,
+  selectedTargetId,
   isSoftwareGl,
   externalTouchInput,
   onTelemetryUpdate,
+  onTargetGameUpdate,
   onMissionComplete,
   onCrash,
+  onDroneModelStatusChange,
+  onTankModelStatusChange,
+  onVehicleModelStatusChange,
   initialState,
 }: FlightRigProps) {
   const { gl, scene, camera, size, advance } = useThree();
   const droneGroupRef = useRef<THREE.Group>(null);
   const shadowDiscRef = useRef<THREE.Mesh>(null);
   const shadowMatRef = useRef<THREE.MeshBasicMaterial>(null);
+  const targetGroupRefs = useRef<(THREE.Group | null)[]>([]);
   const stateRef = useRef<DroneState>(initialState);
   const rotorPhaseRef = useRef<number>(0);
   const keysRef = useRef<Set<string>>(new Set());
   const lastHudSyncRef = useRef<number>(0);
+  const gameClockRef = useRef<number>(0);
   const missionNotifiedRef = useRef<boolean>(false);
   const crashNotifiedRef = useRef<boolean>(false);
+  const prevWaveTokenRef = useRef<number>(waveToken);
   const [completedWps, setCompletedWps] = useState<string[]>([]);
   const lastWpCountRef = useRef<number>(0);
+
+  const isTargetHunt = settings.gameMode === 'target-hunt';
+  const targetGameRef = useRef<TargetGameState>(
+    createInitialTargetGameState(settings.environment, 1)
+  );
+  const [renderTargets, setRenderTargets] = useState<SimTarget[]>(() =>
+    isTargetHunt ? targetGameRef.current.targets : []
+  );
+  const [explosions, setExplosions] = useState<ExplosionEvent[]>([]);
+  const [activeLockedId, setActiveLockedId] = useState<string | null>(
+    targetGameRef.current.lockedTargetId
+  );
+  const [droneDetonated, setDroneDetonated] = useState(false);
 
   const shadowTex = useMemo(() => createGroundShadowTexture(), []);
   useEffect(() => {
@@ -92,8 +141,11 @@ function FlightRig({
     cameraMode,
     settings,
     mission,
+    autoChaseActive,
+    selectedTargetId,
     externalTouchInput,
     onTelemetryUpdate,
+    onTargetGameUpdate,
     onMissionComplete,
     onCrash,
   });
@@ -102,8 +154,11 @@ function FlightRig({
     cameraMode,
     settings,
     mission,
+    autoChaseActive,
+    selectedTargetId,
     externalTouchInput,
     onTelemetryUpdate,
+    onTargetGameUpdate,
     onMissionComplete,
     onCrash,
   };
@@ -115,18 +170,53 @@ function FlightRig({
   const obstaclesRef = useRef(obstacles);
   obstaclesRef.current = obstacles;
 
-  // Reset drone when resetToken or mission changes
+  // Reset drone and targets when resetToken, waveToken, environment, gameMode, or mission changes
   useEffect(() => {
+    const isNextWave = waveToken !== prevWaveTokenRef.current;
+    prevWaveTokenRef.current = waveToken;
+
     stateRef.current = {
       ...initialState,
+      y: isNextWave ? 3.8 : initialState.y,
+      landed: !isNextWave,
       completedWaypoints: [],
     };
     missionNotifiedRef.current = false;
     crashNotifiedRef.current = false;
     lastWpCountRef.current = 0;
     setCompletedWps([]);
+    setDroneDetonated(false);
+
+    if (settings.gameMode === 'target-hunt') {
+      const nextWaveNum = isNextWave ? targetGameRef.current.wave + 1 : 1;
+      const carryScore = isNextWave ? targetGameRef.current.score : 0;
+      const carryDrones = isNextWave ? targetGameRef.current.dronesUsed + 1 : 1;
+      const nextGame = createInitialTargetGameState(
+        settings.environment,
+        nextWaveNum,
+        carryScore,
+        carryDrones
+      );
+      targetGameRef.current = nextGame;
+      setRenderTargets(nextGame.targets);
+      setExplosions([]);
+      setActiveLockedId(nextGame.lockedTargetId);
+      propsRef.current.onTargetGameUpdate?.(nextGame);
+    } else {
+      setRenderTargets([]);
+      setExplosions([]);
+      setActiveLockedId(null);
+    }
+
     propsRef.current.onTelemetryUpdate(stateRef.current);
-  }, [resetToken, mission?.id, initialState]);
+  }, [
+    resetToken,
+    waveToken,
+    mission?.id,
+    settings.environment,
+    settings.gameMode,
+    initialState,
+  ]);
 
   // RoomEnvironment IBL
   useEffect(() => {
@@ -152,6 +242,16 @@ function FlightRig({
     cameraMode,
     settings.environment,
     settings.weather,
+    settings.droneModel,
+    settings.customGlbUrl,
+    settings.tankModel,
+    settings.customTankGlbUrl,
+    settings.vehicleModel,
+    settings.customVehicleGlbUrl,
+    settings.gameMode,
+    renderTargets,
+    explosions,
+    activeLockedId,
     paused,
     advance,
     gl,
@@ -216,73 +316,216 @@ function FlightRig({
       cameraMode: camMode,
       settings: simSettings,
       mission: activeMission,
+      autoChaseActive: autoChase,
+      selectedTargetId: userSelectedTargetId,
       externalTouchInput: touchInput,
       onTelemetryUpdate: emitTelemetry,
+      onTargetGameUpdate: emitTargetGame,
       onMissionComplete: emitComplete,
       onCrash: emitCrash,
     } = propsRef.current;
 
-    const dt = Math.min(delta, 0.05);
+    const rawDt = isSoftwareGl ? Math.min(delta, 0.45) : Math.min(delta, 0.05);
+    const substeps = rawDt > 0.05 ? Math.ceil(rawDt / 0.05) : 1;
+    const dt = rawDt / substeps;
+    const inTargetHunt = simSettings.gameMode === 'target-hunt';
 
     if (!isPaused) {
-      const keys = keysRef.current;
-      let pitchInput = touchInput.pitchInput;
-      let rollInput = touchInput.rollInput;
-      let yawInput = touchInput.yawInput;
-      let throttleInput = touchInput.throttleInput;
+      for (let stepIdx = 0; stepIdx < substeps; stepIdx++) {
+        gameClockRef.current += dt;
+        const game = targetGameRef.current;
 
-      if (keys.has('KeyW') || keys.has('ArrowUp')) pitchInput += 1;
-      if (keys.has('KeyS') || keys.has('ArrowDown')) pitchInput -= 1;
-      if (keys.has('KeyA') || keys.has('ArrowLeft')) rollInput -= 1;
-      if (keys.has('KeyD') || keys.has('ArrowRight')) rollInput += 1;
-      if (keys.has('KeyQ')) yawInput -= 1;
-      if (keys.has('KeyE')) yawInput += 1;
-      if (keys.has('Space') || keys.has('KeyR')) throttleInput += 1;
-      if (keys.has('ShiftLeft') || keys.has('ShiftRight') || keys.has('KeyF')) throttleInput -= 1;
+        // 1. Advance moving armored targets (60fps direct transform updates)
+        if (inTargetHunt) {
+          game.targets = stepTargets(game.targets, simSettings.environment, dt);
+          for (let i = 0; i < game.targets.length; i++) {
+            const tGroup = targetGroupRefs.current[i];
+            const t = game.targets[i];
+            if (tGroup && t) {
+              tGroup.position.set(t.x, t.y, t.z);
+              tGroup.rotation.y = t.yaw;
+            }
+          }
 
-      // Gamepad support
-      const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-      const gpInput = normalizeGamepadInput(pads[0] ?? null);
-      if (gpInput) {
-        pitchInput += gpInput.pitchInput;
-        rollInput += gpInput.rollInput;
-        yawInput += gpInput.yawInput;
-        throttleInput += gpInput.throttleInput;
-      }
+          // Prune completed explosion effects
+          if (game.explosions.length > 0) {
+            const activeEx = game.explosions.filter(
+              (ex) => gameClockRef.current - ex.startedAtSec < 2.15
+            );
+            if (activeEx.length !== game.explosions.length) {
+              game.explosions = activeEx;
+              setExplosions(activeEx);
+            }
+          }
+        }
 
-      const clampedInput: SimControlInput = {
-        pitchInput: THREE.MathUtils.clamp(pitchInput, -1, 1),
-        rollInput: THREE.MathUtils.clamp(rollInput, -1, 1),
-        yawInput: THREE.MathUtils.clamp(yawInput, -1, 1),
-        throttleInput: THREE.MathUtils.clamp(throttleInput, -1, 1),
-      };
+        // 2. If kamikaze drone just detonated, count down respawn timer while camera watches explosion
+        if (inTargetHunt && game.respawnTimerSec > 0) {
+          game.respawnTimerSec = Math.max(0, game.respawnTimerSec - dt);
+          if (game.respawnTimerSec === 0 && !game.waveCleared) {
+            stateRef.current = {
+              ...initialState,
+              y: 3.8,
+              z: 2,
+              landed: false,
+              completedWaypoints: [],
+            };
+            game.dronesUsed += 1;
+            setDroneDetonated(false);
+            emitTelemetry(stateRef.current);
+            emitTargetGame?.({ ...game });
+          }
+        } else {
+          // 3. Normal flight / active chase control input
+          const keys = keysRef.current;
+          let pitchInput = touchInput.pitchInput;
+          let rollInput = touchInput.rollInput;
+          let yawInput = touchInput.yawInput;
+          let throttleInput = touchInput.throttleInput;
 
-      const nextState = stepDronePhysics(
-        stateRef.current,
-        clampedInput,
-        simSettings,
-        obstaclesRef.current,
-        activeMission,
-        dt
-      );
-      stateRef.current = nextState;
-      rotorPhaseRef.current = nextState.rotorPhase;
+          if (keys.has('KeyW') || keys.has('ArrowUp')) pitchInput += 1;
+          if (keys.has('KeyS') || keys.has('ArrowDown')) pitchInput -= 1;
+          if (keys.has('KeyA') || keys.has('ArrowLeft')) rollInput -= 1;
+          if (keys.has('KeyD') || keys.has('ArrowRight')) rollInput += 1;
+          if (keys.has('KeyQ')) yawInput -= 1;
+          if (keys.has('KeyE')) yawInput += 1;
+          if (keys.has('Space') || keys.has('KeyR')) throttleInput += 1;
+          if (keys.has('ShiftLeft') || keys.has('ShiftRight') || keys.has('KeyF')) throttleInput -= 1;
 
-      if (nextState.completedWaypoints.length !== lastWpCountRef.current) {
-        lastWpCountRef.current = nextState.completedWaypoints.length;
-        setCompletedWps([...nextState.completedWaypoints]);
-      }
+          const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+          const gpInput = normalizeGamepadInput(pads[0] ?? null);
+          if (gpInput) {
+            pitchInput += gpInput.pitchInput;
+            rollInput += gpInput.rollInput;
+            yawInput += gpInput.yawInput;
+            throttleInput += gpInput.throttleInput;
+          }
 
-      if (nextState.crashed && !crashNotifiedRef.current) {
-        crashNotifiedRef.current = true;
-        emitCrash(nextState);
-        emitTelemetry(nextState);
-      }
+          const hasManualMove =
+            Math.abs(pitchInput) > 0.05 ||
+            Math.abs(rollInput) > 0.05 ||
+            Math.abs(yawInput) > 0.05 ||
+            Math.abs(throttleInput) > 0.05;
 
-      if (nextState.missionCompleted && !missionNotifiedRef.current) {
-        missionNotifiedRef.current = true;
-        emitComplete(nextState);
-        emitTelemetry(nextState);
+          // Pick active target lock
+          const activeTarget =
+            (userSelectedTargetId
+              ? game.targets.find((t) => t.id === userSelectedTargetId && !t.destroyed)
+              : null) ??
+            (game.lockedTargetId
+              ? game.targets.find((t) => t.id === game.lockedTargetId && !t.destroyed)
+              : null) ??
+            findNearestActiveTarget(stateRef.current, game.targets);
+
+          if (inTargetHunt && activeTarget && game.lockedTargetId !== activeTarget.id) {
+            game.lockedTargetId = activeTarget.id;
+            setActiveLockedId(activeTarget.id);
+          }
+
+          // Auto-Chase kamikaze guidance when toggled on and manual override isn't held
+          if (inTargetHunt && autoChase && activeTarget && !hasManualMove) {
+            const chase = computeChaseInput(
+              stateRef.current,
+              activeTarget,
+              obstaclesRef.current,
+              simSettings.environment
+            );
+            pitchInput = chase.pitchInput;
+            rollInput = chase.rollInput;
+            yawInput = chase.yawInput;
+            throttleInput = chase.throttleInput;
+          }
+
+          const clampedInput: SimControlInput = {
+            pitchInput: THREE.MathUtils.clamp(pitchInput, -1, 1),
+            rollInput: THREE.MathUtils.clamp(rollInput, -1, 1),
+            yawInput: THREE.MathUtils.clamp(yawInput, -1, 1),
+            throttleInput: THREE.MathUtils.clamp(throttleInput, -1, 1),
+          };
+
+          const effectiveSettings =
+            inTargetHunt && autoChase
+              ? { ...simSettings, assistMode: 'acro' as const, sensitivity: Math.max(simSettings.sensitivity, 1.25) }
+              : simSettings;
+
+          const nextState = stepDronePhysics(
+            stateRef.current,
+            clampedInput,
+            effectiveSettings,
+            obstaclesRef.current,
+            activeMission,
+            dt
+          );
+
+          // 4. Target Strike & Explosion Check in Target Hunt Mode
+          // Check strike before ground-crash handling so steep kamikaze dives onto a target always detonate cleanly
+          const hitTarget = inTargetHunt
+            ? checkTargetStrike(nextState, game.targets)
+            : null;
+          if (hitTarget) {
+            nextState.crashed = false;
+            nextState.crashReason = undefined;
+            stateRef.current = nextState;
+            rotorPhaseRef.current = nextState.rotorPhase;
+
+            hitTarget.destroyed = true;
+            hitTarget.destroyedAtSec = gameClockRef.current;
+
+            const newExplosion: ExplosionEvent = {
+              id: `exp-${hitTarget.id}-${Date.now()}`,
+              x: hitTarget.x,
+              y: hitTarget.y,
+              z: hitTarget.z,
+              startedAtSec: gameClockRef.current,
+              kind: hitTarget.kind,
+              points: hitTarget.points,
+            };
+
+            game.explosions = [...game.explosions, newExplosion];
+            game.score += hitTarget.points;
+            game.hits += 1;
+            game.lastHitLabel = hitTarget.label;
+            game.lastHitPoints = hitTarget.points;
+            game.respawnTimerSec = 1.65;
+
+            const remaining = game.targets.filter((t) => !t.destroyed);
+            game.lockedTargetId = remaining[0]?.id ?? null;
+            game.waveCleared = remaining.length === 0;
+
+            playExplosionSound();
+            setDroneDetonated(true);
+            setRenderTargets([...game.targets]);
+            setExplosions([...game.explosions]);
+            setActiveLockedId(game.lockedTargetId);
+            emitTargetGame?.({ ...game });
+            emitTelemetry(nextState);
+
+            if (game.waveCleared && !missionNotifiedRef.current) {
+              missionNotifiedRef.current = true;
+              emitComplete(nextState);
+            }
+          } else {
+            stateRef.current = nextState;
+            rotorPhaseRef.current = nextState.rotorPhase;
+          }
+
+        if (nextState.completedWaypoints.length !== lastWpCountRef.current) {
+          lastWpCountRef.current = nextState.completedWaypoints.length;
+          setCompletedWps([...nextState.completedWaypoints]);
+        }
+
+        if (nextState.crashed && !crashNotifiedRef.current) {
+          crashNotifiedRef.current = true;
+          emitCrash(nextState);
+          emitTelemetry(nextState);
+        }
+
+          if (nextState.missionCompleted && !missionNotifiedRef.current) {
+            missionNotifiedRef.current = true;
+            emitComplete(nextState);
+            emitTelemetry(nextState);
+          }
+        }
       }
     }
 
@@ -305,18 +548,19 @@ function FlightRig({
     }
 
     // Update camera based on CameraMode with exponential damping
-    const dampAlpha = 1 - Math.exp(-8.5 * dt);
+    const dampAlpha = 1 - Math.exp(-8.5 * rawDt);
     const sinY = Math.sin(st.yaw);
     const cosY = Math.cos(st.yaw);
 
-    if (camMode === 'fpv') {
-      // Mounted at front optical gimbal
+    if (inTargetHunt && targetGameRef.current.respawnTimerSec > 0) {
+      // Dramatic impact orbit camera pulling slightly back so explosion fireball is centered
+      _camTargetPos.set(st.x + sinY * 7.5 + 3.2, Math.max(st.y + 4.8, 5.5), st.z + cosY * 7.5);
+      camera.position.lerp(_camTargetPos, dampAlpha);
+      _camLookAt.set(st.x, Math.max(1.2, st.y), st.z);
+      camera.lookAt(_camLookAt);
+    } else if (camMode === 'fpv') {
       _camTargetPos.set(st.x - sinY * 0.35, st.y + 0.02, st.z - cosY * 0.35);
-      _forwardVec.set(
-        -sinY * 14,
-        -Math.sin(st.pitch) * 14,
-        -cosY * 14
-      );
+      _forwardVec.set(-sinY * 14, -Math.sin(st.pitch) * 14, -cosY * 14);
       _camLookAt.copy(_camTargetPos).add(_forwardVec);
       camera.position.copy(_camTargetPos);
       camera.lookAt(_camLookAt);
@@ -326,7 +570,6 @@ function FlightRig({
       _camLookAt.set(st.x, st.y, st.z);
       camera.lookAt(_camLookAt);
     } else {
-      // Third-person chase camera
       _camTargetPos.set(st.x + sinY * 4.8, st.y + 2.1, st.z + cosY * 4.8);
       camera.position.lerp(_camTargetPos, dampAlpha);
       _camLookAt.set(st.x - sinY * 2.5, st.y + 0.3, st.z - cosY * 2.5);
@@ -338,6 +581,12 @@ function FlightRig({
     if (now - lastHudSyncRef.current >= 100) {
       lastHudSyncRef.current = now;
       emitTelemetry(st);
+      if (inTargetHunt) {
+        emitTargetGame?.({
+          ...targetGameRef.current,
+          targets: targetGameRef.current.targets.map((t) => ({ ...t })),
+        });
+      }
     }
   });
 
@@ -366,6 +615,22 @@ function FlightRig({
         obstacles={obstacles}
         mission={mission}
         completedWaypoints={completedWps}
+        targets={isTargetHunt ? renderTargets : []}
+        targetRefs={targetGroupRefs}
+        lockedTargetId={isTargetHunt ? activeLockedId : null}
+        explosions={isTargetHunt ? explosions : []}
+        customTankGlbUrl={
+          settings.tankModel === 'custom-glb' && settings.customTankGlbUrl
+            ? settings.customTankGlbUrl
+            : null
+        }
+        customVehicleGlbUrl={
+          settings.vehicleModel === 'custom-glb' && settings.customVehicleGlbUrl
+            ? settings.customVehicleGlbUrl
+            : null
+        }
+        onTankModelStatusChange={onTankModelStatusChange}
+        onVehicleModelStatusChange={onVehicleModelStatusChange}
       />
 
       {/* Ground-projected dynamic soft shadow */}
@@ -373,7 +638,7 @@ function FlightRig({
         ref={shadowDiscRef}
         position={[0, 0.058, 0]}
         rotation={[-Math.PI / 2, 0, 0]}
-        visible={cameraMode !== 'fpv'}
+        visible={cameraMode !== 'fpv' && !droneDetonated}
       >
         <planeGeometry args={[1.65, 1.65]} />
         <meshBasicMaterial
@@ -385,8 +650,21 @@ function FlightRig({
         />
       </mesh>
 
-      <group ref={droneGroupRef} visible={cameraMode !== 'fpv'}>
-        <DjiMavicModel rotorPhaseRef={rotorPhaseRef} scale={1.15} showContactShadow={false} />
+      <group ref={droneGroupRef} visible={cameraMode !== 'fpv' && !droneDetonated}>
+        {settings.droneModel === 'dji-mavic' ? (
+          <DjiMavicModel rotorPhaseRef={rotorPhaseRef} scale={1.15} showContactShadow={false} />
+        ) : (
+          <GlbDroneModel
+            url={
+              settings.droneModel === 'custom-glb' && settings.customGlbUrl
+                ? settings.customGlbUrl
+                : '/models/cadet-fpv-trainer.glb'
+            }
+            rotorPhaseRef={rotorPhaseRef}
+            scale={1.15}
+            onModelStatusChange={onDroneModelStatusChange}
+          />
+        )}
       </group>
     </>
   );
@@ -451,7 +729,14 @@ export function SimulatorCanvas(props: SimulatorCanvasProps) {
           });
         }}
       >
-        <FlightRig {...props} isSoftwareGl={isSoftwareGl} initialState={initialState} />
+        <FlightRig
+          {...props}
+          waveToken={props.waveToken ?? 0}
+          autoChaseActive={props.autoChaseActive ?? false}
+          selectedTargetId={props.selectedTargetId ?? null}
+          isSoftwareGl={isSoftwareGl}
+          initialState={initialState}
+        />
       </Canvas>
     </div>
   );

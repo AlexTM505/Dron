@@ -43,7 +43,7 @@ export default function App() {
 
   const [selectedCourseId, setSelectedCourseId] = useState<string | null>(null);
   const [selectedUAVId, setSelectedUAVId] = useState<string | null>(null);
-  const [activeMissionId, setActiveMissionId] = useState<string | null>('basic-flight');
+  const [activeMissionId, setActiveMissionId] = useState<string | null>('kamikaze-target-chase');
 
   useEffect(() => {
     document.body.dataset.state = activeSection === 'simulator' ? 'playing' : 'browsing';

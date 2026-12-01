@@ -2,13 +2,28 @@ import type { MissionConfig } from '../types/uav';
 
 export const TRAINING_MISSIONS: MissionConfig[] = [
   {
+    id: 'kamikaze-target-chase',
+    title: 'Kamikadze FPV Oýny: Tanklar we Maşynlar',
+    category: 'Oýun / Nyşan Awçysy',
+    difficulty: 'Orta',
+    description:
+      'Hereket edýän tanklary we brone-awto nyşanlaryny kowalap ýetiň hem-de urup ýaryň. El bilen dolandyryp ýa-da "Nyşany Kowala" düwmesi bilen awto-kowalamagy işlediň.',
+    objectiveSummary: '5 sany hereketli nyşany (tank we maşyn) kowalap ýaryň.',
+    environment: 'urban-inspection',
+    weather: 'clear',
+    windSpeed: 0.5,
+    assistMode: 'stabilized',
+    isTargetHunt: true,
+    waypoints: [],
+  },
+  {
     id: 'basic-flight',
-    title: 'Şäher kartasy: Esasy uçuş we asuda durmak',
-    category: 'Başlangyç taýýarlyk',
+    title: 'Harby talyp başlangyç FPV uçuşy (Şäher kartasy)',
+    category: 'Harby talyp taýýarlygy',
     difficulty: 'Ýeňil',
     description:
-      'DJI kwadrokopterini şäher merkezi meýdançasyndan howpsuz belentlige galdyryp, şäher köçeleriniň üstünden durnukly uçuş endiklerini özleşdiriň.',
-    objectiveSummary: 'Şäher howa koridoryndaky 3 nokady yzygiderli geçiň.',
+      'Harby talyplar üçin niýetlenen ýaragsyz 7 dýuýmlyk FPV okuw dronyny (.glb) şäher merkezi meýdançasyndan galdyryp, asuda saklamak we esasy ugur dolandyryşyny özleşdiriň.',
+    objectiveSummary: 'Şäher howa koridoryndaky 3 gözegçilik nokadyny yzygiderli geçiň.',
     environment: 'urban-inspection',
     weather: 'clear',
     windSpeed: 0,
@@ -21,11 +36,11 @@ export const TRAINING_MISSIONS: MissionConfig[] = [
   },
   {
     id: 'takeoff-landing',
-    title: 'Uçuş we takyk gonuş',
+    title: 'Taktiki meýdança: Uçuş we takyk gonuş',
     category: 'Uçuş tertibi',
     difficulty: 'Ýeňil',
     description:
-      'Başlangyç meýdançasyndan ýokary galyp, barlag nokatlaryny aýlanyň we gonuş meýdançasyna ýumşak gonuň.',
+      'Okuw poligonyndan ýokary galyp, barlag nokatlaryny aýlanyň we gonuş meýdançasyna (H) takyk hem ýumşak gonuşy ýerine ýetiriň.',
     objectiveSummary: '2 nokady geçiň we başlangyç meýdançasyna (H) howpsuz gonuň.',
     environment: 'training-field',
     weather: 'clear',
@@ -39,12 +54,12 @@ export const TRAINING_MISSIONS: MissionConfig[] = [
   },
   {
     id: 'flight-orientation',
-    title: 'Ugur we yaw sazlaşygy',
+    title: 'FPV orientasiýa we yaw manýewr türgenleşigi',
     category: 'Orientasiýa',
     difficulty: 'Orta',
     description:
-      'Dronyň öň tarapyny (yaw) dürli taraplara öwrüp, üç ölçegli giňişlikdäki ugur duýgusyny kämilleşdiriň.',
-    objectiveSummary: '4 burç nokadyndan öwrülişik bilen geçiň.',
+      'Okuw FPV dronynyň burnuny (yaw) her burçda öwrüp, harby talyplar üçin möhüm bolan 3D giňişlik orientasiýasyny kämilleşdiriň.',
+    objectiveSummary: '4 burç nokadyndan öwrülişik bilen takyk geçiň.',
     environment: 'training-field',
     weather: 'clear',
     windSpeed: 2.0,
@@ -58,11 +73,11 @@ export const TRAINING_MISSIONS: MissionConfig[] = [
   },
   {
     id: 'obstacle-awareness',
-    title: 'Päsgelçiliklerden gaça durmak',
+    title: 'Şäher gözegçilik koridory we päsgelçilikler',
     category: 'Howpsuzlyk',
     difficulty: 'Orta',
     description:
-      'Şäher binalarynyň we aragatnaşyk diňleriniň arasyndan çaknyşyksyz geçmek üçin aralyk duýgusyny türgenleşdiriň.',
+      'Şäher binalarynyň we aragatnaşyk diňleriniň arasyndaky dar howa geçelgesinden çaknyşyksyz geçmek endiklerini türgenleşdiriň.',
     objectiveSummary: 'Binalaryň arasyndaky 4 dar geçelgeden çaknyşyksyz geçiň.',
     environment: 'urban-inspection',
     weather: 'clear',
@@ -77,12 +92,12 @@ export const TRAINING_MISSIONS: MissionConfig[] = [
   },
   {
     id: 'emergency-simulation',
-    title: 'Adatdan daşary ýagdaý: Pes batareýa',
+    title: 'Adatdan daşary ýagdaý: Pes batareýa we RTB',
     category: 'Howpsuzlyk',
     difficulty: 'Çylşyrymly',
     description:
-      'Batareýa çalt azalýan şertlerde gyssagly gonuş nokadyna tiz we durnukly ýetmegi öwreniň.',
-    objectiveSummary: 'Batareýa gutarmanka 2 howpsuzlyk nokadyny geçip gonuş meýdançasyna dolanyň.',
+      'Batareýa energiýasy peselen ýagdaýynda howa giňişligindäki gözegçilik nokatlaryny tamamlandan soň baza tiz dolanyşy (RTB) amala aşyryň.',
+    objectiveSummary: '2 barlag nokadyny geçip, gonuş meýdançasyna (H) dolanyň.',
     environment: 'training-field',
     weather: 'fog',
     windSpeed: 3.0,
@@ -95,11 +110,11 @@ export const TRAINING_MISSIONS: MissionConfig[] = [
   },
   {
     id: 'weather-simulation',
-    title: 'Güýçli şemal we duman şertleri',
+    title: 'Güýçli şemal we duman şertlerinde uçuş',
     category: 'Meteorologiýa',
     difficulty: 'Çylşyrymly',
     description:
-      'Gapdal şemala garşy uçuş burçuny (roll/pitch) sazlap, dumanly jülgede ugry ýitirmän uçuş ediň.',
+      'Gapdal şemala garşy uçuş burçuny (roll/pitch) sazlap, dumanly dag jülgesinde ugry ýitirmän durnukly uçuş ediň.',
     objectiveSummary: 'Şemally dag jülgesinde 3 belentlik nokadyny geçiň.',
     environment: 'mountain-valley',
     weather: 'windy',
@@ -113,12 +128,12 @@ export const TRAINING_MISSIONS: MissionConfig[] = [
   },
   {
     id: 'aerial-photography',
-    title: 'Howadan surat we wideo düşüriş',
-    category: 'Amaly uçuş',
+    title: 'Optiki gözegçilik we daşky gurşaw suraty',
+    category: 'Gözegçilik uçuşy',
     difficulty: 'Orta',
     description:
-      'FPV we daşky kamera režimlerini ulanyp, binalaryň daşyndan ýumşak aýlawly şekil alyş traýektoriýasyny ýerine ýetiriň.',
-    objectiveSummary: 'Surat düşüriş üçin 4 sany kamera pozisiýasyny yzygiderli aýlanyň.',
+      'FPV we 3-nji şahs kamera režimlerini ulanyp, binalaryň daşyndan ýumşak aýlawly optiki gözegçilik traýektoriýasyny ýerine ýetiriň.',
+    objectiveSummary: 'Gözegçilik üçin 4 sany kamera pozisiýasyny yzygiderli aýlanyň.',
     environment: 'urban-inspection',
     weather: 'clear',
     windSpeed: 1.5,
@@ -132,7 +147,7 @@ export const TRAINING_MISSIONS: MissionConfig[] = [
   },
   {
     id: 'mapping-survey',
-    title: 'Awtonom kartalaşdyryş (Fotogrammetriýa)',
+    title: 'Sebit kartalaşdyryş (Fotogrammetriýa gridi)',
     category: 'Geodeziýa',
     difficulty: 'Orta',
     description:
@@ -151,12 +166,12 @@ export const TRAINING_MISSIONS: MissionConfig[] = [
   },
   {
     id: 'search-and-rescue',
-    title: 'Raýat gözleg we halas ediş simulýasiýasy',
+    title: 'Gözleg we halas ediş (SAR) patrul uçuşy',
     category: 'Halas ediş',
     difficulty: 'Çylşyrymly',
     description:
-      'Dumanly dag jülgesinde ýiten ekspedisiýa nokatlaryny tapmak üçin gözleg uçuşyny amala aşyryň.',
-    objectiveSummary: 'Jülgedäki 3 sany gözleg signallaryny tapyň we gonuş meýdançasyna gaýdyň.',
+      'Dumanly dag jülgesinde halas ediş toparlary üçin gözleg nokatlaryny tapyp, başlangyç meýdançasyna gaýdyp geliň.',
+    objectiveSummary: 'Jülgedäki 3 gözleg nokadyny tapyň we gonuş meýdançasyna gaýdyň.',
     environment: 'mountain-valley',
     weather: 'fog',
     windSpeed: 4.0,

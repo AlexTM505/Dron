@@ -129,6 +129,11 @@ export type CameraMode = 'third-person' | 'fpv' | 'overhead';
 export type EnvironmentPreset = 'training-field' | 'mountain-valley' | 'urban-inspection';
 export type WeatherCondition = 'clear' | 'fog' | 'windy';
 export type FlightAssistMode = 'training' | 'stabilized' | 'acro';
+export type DroneModelPreset = 'cadet-fpv-glb' | 'dji-mavic' | 'custom-glb';
+export type TargetModelPreset = 'procedural' | 'custom-glb';
+export type TankModelPreset = TargetModelPreset;
+export type VehicleModelPreset = TargetModelPreset;
+export type SimulatorMode = 'target-hunt' | 'waypoint-training';
 
 export interface SimSettings {
   windSpeed: number; // m/s (0 - 15)
@@ -138,6 +143,16 @@ export interface SimSettings {
   assistMode: FlightAssistMode;
   sensitivity: number; // 0.5 - 1.5
   batteryDrainRate: number; // 0.5 - 2.0 multiplier
+  droneModel?: DroneModelPreset;
+  customGlbUrl?: string | null;
+  customGlbName?: string | null;
+  tankModel?: TankModelPreset;
+  customTankGlbUrl?: string | null;
+  customTankGlbName?: string | null;
+  vehicleModel?: VehicleModelPreset;
+  customVehicleGlbUrl?: string | null;
+  customVehicleGlbName?: string | null;
+  gameMode?: SimulatorMode;
 }
 
 export interface Waypoint {
@@ -163,6 +178,7 @@ export interface MissionConfig {
   waypoints: Waypoint[];
   requireLandingAtEnd?: boolean;
   targetPhotoDurationSec?: number;
+  isTargetHunt?: boolean;
 }
 
 export interface DroneState {

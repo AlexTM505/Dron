@@ -3,21 +3,32 @@ import { Canvas, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { getEnvironmentObstacles, groundHeightAt, LANDING_PAD_POS } from '../sim/physics';
 import { detectSoftwareWebGL } from './three/webglUtils';
+import type { SimTarget } from '../sim/targets';
 import type { DroneState, EnvironmentPreset, MissionConfig } from '../types/uav';
 
 interface CityMinimapProps {
   environment: EnvironmentPreset;
   telemetry: DroneState;
   mission: MissionConfig | null;
+  targets?: SimTarget[];
+  lockedTargetId?: string | null;
 }
 
 interface MinimapSceneProps {
   environment: EnvironmentPreset;
   telemetry: DroneState;
   mission: MissionConfig | null;
+  targets?: SimTarget[];
+  lockedTargetId?: string | null;
 }
 
-function MinimapScene({ environment, telemetry, mission }: MinimapSceneProps) {
+function MinimapScene({
+  environment,
+  telemetry,
+  mission,
+  targets = [],
+  lockedTargetId = null,
+}: MinimapSceneProps) {
   const { gl, scene, camera, advance } = useThree();
   const obstacles = useMemo(() => getEnvironmentObstacles(environment), [environment]);
   const lastRenderTimeRef = useRef(0);
@@ -35,14 +46,15 @@ function MinimapScene({ environment, telemetry, mission }: MinimapSceneProps) {
       gl.render(scene, camera);
     };
 
+    const minIntervalMs = detectSoftwareWebGL() ? 350 : 120;
     const elapsed = performance.now() - lastRenderTimeRef.current;
-    if (elapsed >= 120) {
+    if (elapsed >= minIntervalMs) {
       updateCameraAndDraw();
     } else {
       if (timerRef.current !== null) {
         window.clearTimeout(timerRef.current);
       }
-      timerRef.current = window.setTimeout(updateCameraAndDraw, 120 - elapsed);
+      timerRef.current = window.setTimeout(updateCameraAndDraw, minIntervalMs - elapsed);
     }
 
     return () => {
@@ -56,6 +68,8 @@ function MinimapScene({ environment, telemetry, mission }: MinimapSceneProps) {
     telemetry.z,
     telemetry.yaw,
     telemetry.completedWaypoints.length,
+    targets,
+    lockedTargetId,
     environment,
     mission?.id,
     gl,
@@ -176,6 +190,20 @@ function MinimapScene({ environment, telemetry, mission }: MinimapSceneProps) {
         );
       })}
 
+      {/* 3D Target Tank / Vehicle Markers */}
+      {targets.map((t) =>
+        t.destroyed ? null : (
+          <mesh key={t.id} position={[t.x, Math.max(1.5, t.y + 1.5), t.z]}>
+            <boxGeometry args={[t.id === lockedTargetId ? 3.2 : 2.3, 2.2, t.id === lockedTargetId ? 3.2 : 2.3]} />
+            <meshStandardMaterial
+              color={t.id === lockedTargetId ? 0xef4444 : 0xf59e0b}
+              emissive={t.id === lockedTargetId ? 0xef4444 : 0xd97706}
+              emissiveIntensity={1.0}
+            />
+          </mesh>
+        )
+      )}
+
       {/* Live 3D Drone Beacon Pointer */}
       <group
         position={[telemetry.x, Math.max(1.8, telemetry.y + 1.2), telemetry.z]}
@@ -195,7 +223,13 @@ function MinimapScene({ environment, telemetry, mission }: MinimapSceneProps) {
   );
 }
 
-export function CityMinimap({ environment, telemetry, mission }: CityMinimapProps) {
+export function CityMinimap({
+  environment,
+  telemetry,
+  mission,
+  targets = [],
+  lockedTargetId = null,
+}: CityMinimapProps) {
   const isSoftwareGl = useMemo(() => detectSoftwareWebGL(), []);
   const isCity = environment === 'urban-inspection';
   const envLabel = isCity
@@ -225,7 +259,13 @@ export function CityMinimap({ environment, telemetry, mission }: CityMinimapProp
             toneMappingExposure: 1.05,
           }}
         >
-          <MinimapScene environment={environment} telemetry={telemetry} mission={mission} />
+          <MinimapScene
+            environment={environment}
+            telemetry={telemetry}
+            mission={mission}
+            targets={targets}
+            lockedTargetId={lockedTargetId}
+          />
         </Canvas>
       </div>
     </div>

@@ -3,8 +3,11 @@ import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { EnvironmentPreset, MissionConfig, WeatherCondition } from '../../types/uav';
 import { groundHeightAt, LANDING_PAD_POS, type ObstacleBox } from '../../sim/physics';
+import type { ExplosionEvent, SimTarget } from '../../sim/targets';
+import { ExplosionEffect } from './ExplosionEffect';
 import { RealisticCityBuilding } from './RealisticCityBuilding';
 import { RealisticCityCar } from './RealisticCityCar';
+import { TargetTankModel } from './TargetTankModel';
 import {
   createBuildingFacadeTexture,
   createCityMapGroundTexture,
@@ -19,6 +22,14 @@ interface SimulatorWorldProps {
   obstacles: ObstacleBox[];
   mission: MissionConfig | null;
   completedWaypoints: string[];
+  targets?: SimTarget[];
+  targetRefs?: React.MutableRefObject<(THREE.Group | null)[]>;
+  lockedTargetId?: string | null;
+  explosions?: ExplosionEvent[];
+  customTankGlbUrl?: string | null;
+  customVehicleGlbUrl?: string | null;
+  onTankModelStatusChange?: (status: 'loading' | 'ready' | 'error') => void;
+  onVehicleModelStatusChange?: (status: 'loading' | 'ready' | 'error') => void;
 }
 
 const STREETLIGHT_POSITIONS: [number, number][] = [
@@ -118,6 +129,14 @@ export function SimulatorWorld({
   obstacles,
   mission,
   completedWaypoints,
+  targets = [],
+  targetRefs,
+  lockedTargetId = null,
+  explosions = [],
+  customTankGlbUrl = null,
+  customVehicleGlbUrl = null,
+  onTankModelStatusChange,
+  onVehicleModelStatusChange,
 }: SimulatorWorldProps) {
   const { gl } = useThree();
   const windParticleRef = useRef<THREE.Points>(null);
@@ -614,6 +633,36 @@ export function SimulatorWorld({
           </group>
         );
       })}
+
+      {/* Moving Armored Target Tanks & Tactical Vehicles (Target Hunt Game Mode) */}
+      {targets.map((tgt, idx) => (
+        <group
+          key={tgt.id}
+          ref={(el) => {
+            if (targetRefs) targetRefs.current[idx] = el;
+          }}
+          position={[tgt.x, tgt.y, tgt.z]}
+          rotation={[0, tgt.yaw, 0]}
+        >
+          <TargetTankModel
+            kind={tgt.kind}
+            destroyed={tgt.destroyed}
+            locked={tgt.id === lockedTargetId}
+            speed={tgt.speed}
+            customTankGlbUrl={customTankGlbUrl}
+            customVehicleGlbUrl={customVehicleGlbUrl}
+            onTankModelStatusChange={tgt.kind === 'tank' ? onTankModelStatusChange : undefined}
+            onVehicleModelStatusChange={
+              tgt.kind === 'vehicle' ? onVehicleModelStatusChange : undefined
+            }
+          />
+        </group>
+      ))}
+
+      {/* Active 3D Kamikaze Strike Explosions */}
+      {explosions.map((ex) => (
+        <ExplosionEffect key={ex.id} x={ex.x} y={ex.y} z={ex.z} />
+      ))}
 
       {/* Wind / Atmospheric Dust Particles */}
       {(windSpeed > 0.5 || weather !== 'clear') && (

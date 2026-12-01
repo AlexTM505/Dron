@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { DjiMavicModel } from './DjiMavicModel';
+import { GlbDroneModel } from './GlbDroneModel';
 import { createRoomEnvTexture, detectSoftwareWebGL, scheduleAfterDraw } from './webglUtils';
 
 interface HeroStageSceneProps {
@@ -88,7 +88,7 @@ function HeroStageScene({
       <directionalLight position={[-4, 3, -3]} intensity={0.75} color={0xbae6fd} />
 
       <group ref={droneRef}>
-        <DjiMavicModel autoSpinSpeed={18} scale={1.95} showContactShadow={false} />
+        <GlbDroneModel autoSpinSpeed={18} scale={1.95} />
       </group>
 
       <mesh position={[0, -0.58, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>

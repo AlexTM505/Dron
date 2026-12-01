@@ -4,32 +4,47 @@ import {
   Camera,
   CheckCircle2,
   Compass,
+  Crosshair,
+  Flame,
   Gauge,
   MapPin,
   Navigation,
   Pause,
   Play,
+  Radio,
   RotateCcw,
   Satellite,
+  ShieldCheck,
   Sliders,
+  Target,
   TriangleAlert,
+  Upload,
   Wind,
 } from 'lucide-react';
 import { SimulatorCanvas } from '../components/three/SimulatorCanvas';
+import {
+  registerGlbBuffer,
+  unregisterGlbBuffer,
+} from '../components/three/glbLoaderUtils';
 import { CityMinimap } from '../components/CityMinimap';
 import {
   computeFlightTelemetryExtras,
   createInitialDroneState,
 } from '../sim/physics';
+import { createInitialTargetGameState, type TargetGameState } from '../sim/targets';
 import { formatFlightTimer } from '../utils/filtering';
 import type {
   CameraMode,
+  DroneModelPreset,
   DroneState,
   EnvironmentPreset,
   FlightAssistMode,
   MissionConfig,
   SimControlInput,
   SimSettings,
+  SimulatorMode,
+  TankModelPreset,
+  VehicleModelPreset,
   WeatherCondition,
 } from '../types/uav';
 
@@ -57,20 +72,135 @@ export function SimulatorPage({
   );
 
   const [settings, setSettings] = useState<SimSettings>(() => ({
-    windSpeed: activeMission?.windSpeed ?? 1.5,
+    windSpeed: activeMission?.windSpeed ?? 0.5,
     windDirectionDeg: 45,
     weather: activeMission?.weather ?? 'clear',
     environment: activeMission?.environment ?? 'urban-inspection',
-    assistMode: activeMission?.assistMode ?? 'training',
+    assistMode: activeMission?.assistMode ?? 'stabilized',
     sensitivity: 1.0,
     batteryDrainRate: 1.0,
+    droneModel: 'cadet-fpv-glb',
+    customGlbUrl: null,
+    customGlbName: null,
+    tankModel: 'procedural',
+    customTankGlbUrl: null,
+    customTankGlbName: null,
+    vehicleModel: 'procedural',
+    customVehicleGlbUrl: null,
+    customVehicleGlbName: null,
+    gameMode: activeMission?.isTargetHunt !== false ? 'target-hunt' : 'waypoint-training',
   }));
+  const customGlbUrlRef = useRef<string | null>(null);
+  const customTankGlbUrlRef = useRef<string | null>(null);
+  const customVehicleGlbUrlRef = useRef<string | null>(null);
+  const [droneGlbStatus, setDroneGlbStatus] = useState<'loading' | 'ready' | 'error'>('ready');
+  const [tankGlbStatus, setTankGlbStatus] = useState<'loading' | 'ready' | 'error'>('ready');
+  const [vehicleGlbStatus, setVehicleGlbStatus] = useState<'loading' | 'ready' | 'error'>('ready');
+
+  useEffect(() => {
+    return () => {
+      if (customGlbUrlRef.current) {
+        unregisterGlbBuffer(customGlbUrlRef.current);
+        URL.revokeObjectURL(customGlbUrlRef.current);
+      }
+      if (customTankGlbUrlRef.current) {
+        unregisterGlbBuffer(customTankGlbUrlRef.current);
+        URL.revokeObjectURL(customTankGlbUrlRef.current);
+      }
+      if (customVehicleGlbUrlRef.current) {
+        unregisterGlbBuffer(customVehicleGlbUrlRef.current);
+        URL.revokeObjectURL(customVehicleGlbUrlRef.current);
+      }
+    };
+  }, []);
+
+  const handleGlbFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setDroneGlbStatus('loading');
+    try {
+      const buffer = await file.arrayBuffer();
+      if (customGlbUrlRef.current) {
+        unregisterGlbBuffer(customGlbUrlRef.current);
+        URL.revokeObjectURL(customGlbUrlRef.current);
+      }
+      const nextUrl = URL.createObjectURL(file);
+      registerGlbBuffer(nextUrl, buffer);
+      customGlbUrlRef.current = nextUrl;
+      setCameraMode((prev) => (prev === 'fpv' ? 'third-person' : prev));
+      setSettings((prev) => ({
+        ...prev,
+        droneModel: 'custom-glb',
+        customGlbUrl: nextUrl,
+        customGlbName: file.name,
+      }));
+    } catch {
+      setDroneGlbStatus('error');
+    }
+  };
+
+  const handleTankGlbFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setTankGlbStatus('loading');
+    try {
+      const buffer = await file.arrayBuffer();
+      if (customTankGlbUrlRef.current) {
+        unregisterGlbBuffer(customTankGlbUrlRef.current);
+        URL.revokeObjectURL(customTankGlbUrlRef.current);
+      }
+      const nextUrl = URL.createObjectURL(file);
+      registerGlbBuffer(nextUrl, buffer);
+      customTankGlbUrlRef.current = nextUrl;
+      setSettings((prev) => ({
+        ...prev,
+        tankModel: 'custom-glb',
+        customTankGlbUrl: nextUrl,
+        customTankGlbName: file.name,
+      }));
+    } catch {
+      setTankGlbStatus('error');
+    }
+  };
+
+  const handleVehicleGlbFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setVehicleGlbStatus('loading');
+    try {
+      const buffer = await file.arrayBuffer();
+      if (customVehicleGlbUrlRef.current) {
+        unregisterGlbBuffer(customVehicleGlbUrlRef.current);
+        URL.revokeObjectURL(customVehicleGlbUrlRef.current);
+      }
+      const nextUrl = URL.createObjectURL(file);
+      registerGlbBuffer(nextUrl, buffer);
+      customVehicleGlbUrlRef.current = nextUrl;
+      setSettings((prev) => ({
+        ...prev,
+        vehicleModel: 'custom-glb',
+        customVehicleGlbUrl: nextUrl,
+        customVehicleGlbName: file.name,
+      }));
+    } catch {
+      setVehicleGlbStatus('error');
+    }
+  };
 
   const [cameraMode, setCameraMode] = useState<CameraMode>('third-person');
   const [paused, setPaused] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [resetToken, setResetToken] = useState(0);
+  const [waveToken, setWaveToken] = useState(0);
+  const [autoChaseActive, setAutoChaseActive] = useState(false);
+  const [selectedTargetId, setSelectedTargetId] = useState<string | null>(null);
   const [telemetry, setTelemetry] = useState<DroneState>(() => createInitialDroneState());
+  const [targetGame, setTargetGame] = useState<TargetGameState>(() =>
+    createInitialTargetGameState(activeMission?.environment ?? 'urban-inspection', 1)
+  );
   const [gamepadConnected, setGamepadConnected] = useState(false);
 
   const [touchInput, setTouchInput] = useState<SimControlInput>({
@@ -81,6 +211,17 @@ export function SimulatorPage({
   });
 
   const recordedThisRunRef = useRef(false);
+
+  const handleCycleTarget = useCallback(() => {
+    const active = targetGame.targets.filter((t) => !t.destroyed);
+    if (active.length === 0) return;
+    const currentId = selectedTargetId ?? targetGame.lockedTargetId;
+    const idx = active.findIndex((t) => t.id === currentId);
+    const next = active[(idx + 1) % active.length];
+    if (next) {
+      setSelectedTargetId(next.id);
+    }
+  }, [targetGame.targets, targetGame.lockedTargetId, selectedTargetId]);
 
   // Sync mission defaults when switching mission
   const handleSelectMission = (missionId: string) => {
@@ -93,9 +234,12 @@ export function SimulatorPage({
         weather: m.weather,
         windSpeed: m.windSpeed,
         assistMode: m.assistMode,
+        gameMode: m.isTargetHunt ? 'target-hunt' : 'waypoint-training',
       }));
     }
     recordedThisRunRef.current = false;
+    setAutoChaseActive(false);
+    setSelectedTargetId(null);
     setPaused(false);
     setResetToken((t) => t + 1);
   };
@@ -106,7 +250,7 @@ export function SimulatorPage({
     }
   }, [initialMissionId]);
 
-  // Global simulator hotkeys (P/Esc pause, C camera, R restart)
+  // Global simulator hotkeys (P/Esc pause, C camera, T auto-chase, Tab switch target)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
@@ -118,11 +262,16 @@ export function SimulatorPage({
         setCameraMode((prev) =>
           prev === 'third-person' ? 'fpv' : prev === 'fpv' ? 'overhead' : 'third-person'
         );
+      } else if (e.code === 'KeyT') {
+        setAutoChaseActive((prev) => !prev);
+      } else if (e.code === 'Tab') {
+        e.preventDefault();
+        handleCycleTarget();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [handleCycleTarget]);
 
   // Gamepad connection status listener
   useEffect(() => {
@@ -141,9 +290,19 @@ export function SimulatorPage({
 
   const handleRestart = useCallback(() => {
     recordedThisRunRef.current = false;
+    setAutoChaseActive(false);
+    setSelectedTargetId(null);
     setPaused(false);
     setTelemetry(createInitialDroneState());
     setResetToken((t) => t + 1);
+  }, []);
+
+  const handleNextWave = useCallback(() => {
+    recordedThisRunRef.current = false;
+    setAutoChaseActive(false);
+    setSelectedTargetId(null);
+    setPaused(false);
+    setWaveToken((w) => w + 1);
   }, []);
 
   const handleMissionComplete = useCallback(
@@ -191,9 +350,27 @@ export function SimulatorPage({
     setTouchInput((prev) => ({ ...prev, [field]: val }));
   };
 
+  const isTargetHunt = settings.gameMode === 'target-hunt';
+  const lockedTarget = useMemo(() => {
+    const activeId = selectedTargetId ?? targetGame.lockedTargetId;
+    return (
+      targetGame.targets.find((t) => t.id === activeId && !t.destroyed) ??
+      targetGame.targets.find((t) => !t.destroyed) ??
+      null
+    );
+  }, [targetGame.targets, targetGame.lockedTargetId, selectedTargetId]);
+
+  const lockedTargetDistM = lockedTarget
+    ? Math.hypot(
+        lockedTarget.x - telemetry.x,
+        lockedTarget.y + 1.0 - telemetry.y,
+        lockedTarget.z - telemetry.z
+      )
+    : 0;
+
   const simStatus = telemetry.crashed
     ? 'crashed'
-    : telemetry.missionCompleted
+    : (isTargetHunt ? targetGame.waveCleared : telemetry.missionCompleted)
     ? 'completed'
     : paused
     ? 'paused'
@@ -239,17 +416,52 @@ export function SimulatorPage({
             <option value="mountain-valley">Daglyk jülge</option>
           </select>
 
-          <span className="text-xs text-slate-500 hidden 2xl:inline">
-            {settings.assistMode === 'training'
-              ? 'DJI Öwreniş režimi (Awto-stabil)'
-              : settings.assistMode === 'stabilized'
-              ? 'Durnukly režim'
-              : 'Sport režim'}
-            {gamepadConnected ? ' · Gamepad bagly' : ''}
+          <button
+            type="button"
+            data-testid="toggle-game-mode"
+            onClick={() =>
+              setSettings((s) => ({
+                ...s,
+                gameMode: s.gameMode === 'target-hunt' ? 'waypoint-training' : 'target-hunt',
+              }))
+            }
+            className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-lg border shrink-0 transition-colors ${
+              isTargetHunt
+                ? 'bg-orange-50 text-orange-800 border-orange-300 hover:bg-orange-100'
+                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+            }`}
+          >
+            <Target className="w-3.5 h-3.5" />
+            {isTargetHunt ? 'Oýun: Kamikadze Nyşan' : 'Okuw: Nokatlar'}
+          </button>
+
+          <span className="hidden xl:inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md bg-sky-50 text-sky-800 border border-sky-200 shrink-0">
+            <ShieldCheck className="w-3.5 h-3.5 text-sky-600" />
+            {settings.droneModel === 'dji-mavic'
+              ? 'DJI Mavic 3'
+              : settings.droneModel === 'custom-glb' && settings.customGlbName
+              ? `GLB: ${settings.customGlbName}`
+              : 'FPV (.glb)'}
           </span>
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+          {isTargetHunt && (
+            <button
+              type="button"
+              data-testid="auto-chase-btn"
+              onClick={() => setAutoChaseActive((prev) => !prev)}
+              className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                autoChaseActive
+                  ? 'bg-red-600 border-red-700 text-white hover:bg-red-700'
+                  : 'bg-orange-600 border-orange-700 text-white hover:bg-orange-700'
+              }`}
+            >
+              <Crosshair className="w-3.5 h-3.5" />
+              {autoChaseActive ? 'Kowalanýar... (T)' : 'Nyşany Kowala (T)'}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() =>
@@ -308,32 +520,82 @@ export function SimulatorPage({
           settings={settings}
           mission={activeMission}
           resetToken={resetToken}
+          waveToken={waveToken}
+          autoChaseActive={autoChaseActive}
+          selectedTargetId={selectedTargetId}
           externalTouchInput={touchInput}
           onTelemetryUpdate={setTelemetry}
+          onTargetGameUpdate={setTargetGame}
           onMissionComplete={handleMissionComplete}
           onCrash={handleCrash}
+          onDroneModelStatusChange={setDroneGlbStatus}
+          onTankModelStatusChange={setTankGlbStatus}
+          onVehicleModelStatusChange={setVehicleGlbStatus}
         />
 
         {/* Flight HUD Overlay (No backdrop-blur over WebGL!) */}
         <div className="pointer-events-none absolute inset-0 p-3 sm:p-4 flex flex-col justify-between z-10">
           {/* Top HUD Row */}
           <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-2">
-            {/* Mission Progress */}
-            {activeMission && (
-              <div className="bg-white/95 border border-slate-200 rounded-xl px-3 py-2 max-w-[215px] shadow-sm hidden md:block shrink-0">
-                <div className="text-[10px] font-semibold text-sky-700 uppercase tracking-wide">
-                  Missiýa Maksatnamasy
-                </div>
-                <div className="text-xs font-medium text-slate-800 mt-0.5 line-clamp-2">
-                  {activeMission.objectiveSummary}
-                </div>
-                <div className="mt-1 flex items-center justify-between text-[11px] text-slate-600 font-mono-tabular">
-                  <span>
-                    Nokatlar: {telemetry.completedWaypoints.length} / {activeMission.waypoints.length}
+            {/* Target Hunt Game Scoreboard OR Waypoint Mission Progress */}
+            {isTargetHunt ? (
+              <div
+                data-testid="hud-game-panel"
+                className="bg-slate-900/92 text-white border border-slate-700 rounded-xl px-3 py-2 max-w-[245px] shadow-sm hidden md:block shrink-0"
+              >
+                <div className="flex items-center justify-between gap-2 text-[10px] font-semibold text-orange-400 uppercase tracking-wide">
+                  <span className="inline-flex items-center gap-1">
+                    <Flame className="w-3 h-3" /> Kamikadze Oýny
                   </span>
-                  {activeMission.requireLandingAtEnd && <span>+ H Gonuş</span>}
+                  <span className="font-mono-tabular text-sky-300">Tolkun #{targetGame.wave}</span>
                 </div>
+                <div className="mt-1 flex items-baseline justify-between gap-3">
+                  <div>
+                    <div className="text-[10px] text-slate-400">Utuk</div>
+                    <div data-testid="hud-score" className="text-base font-bold font-mono-tabular text-amber-300">
+                      {targetGame.score}
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-[10px] text-slate-400">Ýok edilen</div>
+                    <div data-testid="hud-hits" className="text-base font-bold font-mono-tabular text-white">
+                      {targetGame.hits} / {targetGame.targets.length}
+                    </div>
+                  </div>
+                </div>
+                {lockedTarget ? (
+                  <div className="mt-1.5 pt-1.5 border-t border-slate-700 flex items-center justify-between gap-2 text-[11px]">
+                    <span className="truncate text-orange-300 font-medium">{lockedTarget.label}</span>
+                    <span className="font-mono-tabular text-teal-300 shrink-0">
+                      {lockedTargetDistM.toFixed(1)} m
+                    </span>
+                  </div>
+                ) : (
+                  <div className="mt-1.5 pt-1.5 border-t border-slate-700 text-[11px] text-teal-300">
+                    Ähli nyşanlar ýok edildi!
+                  </div>
+                )}
               </div>
+            ) : (
+              activeMission && (
+                <div className="bg-white/95 border border-slate-200 rounded-xl px-3 py-2 max-w-[225px] shadow-sm hidden md:block shrink-0">
+                  <div className="flex items-center justify-between gap-1 text-[10px] font-semibold text-sky-700 uppercase tracking-wide">
+                    <span>Harby Talyp Okuwy</span>
+                    <span className="inline-flex items-center gap-0.5 text-teal-700">
+                      <Radio className="w-3 h-3" /> ELRS
+                    </span>
+                  </div>
+                  <div className="text-xs font-medium text-slate-800 mt-0.5 line-clamp-2">
+                    {activeMission.objectiveSummary}
+                  </div>
+                  <div className="mt-1 flex items-center justify-between text-[11px] text-slate-600 font-mono-tabular">
+                    <span>
+                      Nokatlar: {telemetry.completedWaypoints.length} / {activeMission.waypoints.length}
+                    </span>
+                    {activeMission.requireLandingAtEnd && <span>+ H Gonuş</span>}
+                  </div>
+                </div>
+              )
             )}
 
             {/* Center Aviation Compass Tape & GNSS Status */}
@@ -485,13 +747,25 @@ export function SimulatorPage({
             </div>
           </div>
 
-          {/* Center Artificial Horizon (FPV Pitch Ladder & Roll Gauge) */}
-          <div className="flex items-center justify-center">
+          {/* Center Artificial Horizon + Kamikaze Strike Lock Banner */}
+          <div className="flex flex-col items-center justify-center gap-2 relative">
+            {isTargetHunt && targetGame.respawnTimerSec > 0 && targetGame.lastHitLabel && (
+              <div
+                data-testid="explosion-banner"
+                className="bg-red-600/95 text-white border border-amber-300 rounded-xl px-4 py-1.5 shadow-lg text-center -mt-6 mb-1"
+              >
+                <div className="text-xs font-bold uppercase tracking-wider text-amber-200">
+                  NYŞAN ÝARYLDY! +{targetGame.lastHitPoints} UTUK
+                </div>
+                <div className="text-sm font-bold">{targetGame.lastHitLabel}</div>
+              </div>
+            )}
+
             <svg
               width="148"
               height="148"
               viewBox="-74 -74 148 148"
-              className="opacity-75"
+              className="opacity-80"
               aria-hidden="true"
             >
               <circle
@@ -499,12 +773,15 @@ export function SimulatorPage({
                 cy="0"
                 r="54"
                 fill="none"
-                stroke="#0284c7"
-                strokeWidth="1"
+                stroke={isTargetHunt && autoChaseActive ? '#ef4444' : '#0284c7'}
+                strokeWidth="1.2"
                 strokeDasharray="3 4"
               />
               {/* Top bank reference triangle */}
-              <polygon points="0,-52 -4,-59 4,-59" fill="#0d9488" />
+              <polygon
+                points="0,-52 -4,-59 4,-59"
+                fill={isTargetHunt && autoChaseActive ? '#ef4444' : '#0d9488'}
+              />
               <g
                 transform={`rotate(${rollDeg}) translate(0, ${Math.max(
                   -26,
@@ -539,9 +816,30 @@ export function SimulatorPage({
                   strokeDasharray="3 2"
                 />
               </g>
+              {/* Target Lock Corner Brackets in Target Hunt mode */}
+              {isTargetHunt && lockedTarget && (
+                <>
+                  <path d="M-24,-14 L-24,-24 L-14,-24" fill="none" stroke="#ef4444" strokeWidth="2" />
+                  <path d="M14,-24 L24,-24 L24,-14" fill="none" stroke="#ef4444" strokeWidth="2" />
+                  <path d="M-24,14 L-24,24 L-14,24" fill="none" stroke="#ef4444" strokeWidth="2" />
+                  <path d="M14,24 L24,24 L24,14" fill="none" stroke="#ef4444" strokeWidth="2" />
+                </>
+              )}
               {/* Fixed boresight */}
-              <circle cx="0" cy="0" r="2.6" fill="#0d9488" />
+              <circle
+                cx="0"
+                cy="0"
+                r="2.8"
+                fill={isTargetHunt && lockedTarget ? '#ef4444' : '#0d9488'}
+              />
             </svg>
+
+            {isTargetHunt && lockedTarget && targetGame.respawnTimerSec === 0 && (
+              <div className="bg-slate-900/85 text-white text-[11px] font-mono-tabular px-2.5 py-0.5 rounded-md border border-red-500/60">
+                {autoChaseActive ? 'AWTO-KOWALA: ' : 'NYŞAN: '}
+                {lockedTarget.label} · {lockedTargetDistM.toFixed(1)} m
+              </div>
+            )}
           </div>
 
           {/* Bottom Controls Bar + Live City Minimap + On-Screen Flight Pad */}
@@ -551,15 +849,27 @@ export function SimulatorPage({
                 environment={settings.environment}
                 telemetry={telemetry}
                 mission={activeMission}
+                targets={isTargetHunt ? targetGame.targets : []}
+                lockedTargetId={isTargetHunt ? lockedTarget?.id ?? null : null}
               />
               <div className="bg-white/95 border border-slate-200 rounded-xl px-3.5 py-2 text-xs text-slate-600 shadow-sm">
                 <span className="font-semibold text-slate-900">Dolandyryş:</span>{' '}
-                W/S/A/D (Hereket) · Space/Shift (Gal/Düş) · Q/E (Öwür) · C (Kamera) · P (Duruz)
+                W/S/A/D (Hereket) · Space/Shift (Gal/Düş) · Q/E (Öwür){' '}
+                {isTargetHunt ? '· T (Kowala) · Tab (Nyşan çalyş)' : '· C (Kamera) · P (Duruz)'}
               </div>
             </div>
 
-            {/* Interactive Touch / Mouse Flight Buttons */}
-            <div className="pointer-events-auto bg-white/95 border border-slate-200 rounded-xl p-2 shadow-sm flex items-center gap-2">
+            {/* Interactive Touch / Mouse Flight Buttons + Target Switch */}
+            <div className="pointer-events-auto bg-white/95 border border-slate-200 rounded-xl p-2 shadow-sm flex items-center gap-1.5 sm:gap-2">
+              {isTargetHunt && (
+                <button
+                  type="button"
+                  onClick={handleCycleTarget}
+                  className="px-2.5 py-1.5 rounded bg-orange-50 hover:bg-orange-100 text-orange-800 border border-orange-200 text-xs font-semibold"
+                >
+                  Nyşan Çalyş
+                </button>
+              )}
               <button
                 type="button"
                 onMouseDown={() => setHoldControl('throttleInput', 1)}
@@ -621,7 +931,7 @@ export function SimulatorPage({
 
         {/* Simulation Settings Drawer */}
         {showSettings && (
-          <div className="absolute top-3 right-3 z-30 w-80 bg-white border border-slate-200 rounded-xl shadow-lg p-5 space-y-4">
+          <div className="absolute top-3 right-3 z-30 w-80 max-h-[calc(100%-1.5rem)] overflow-y-auto bg-white border border-slate-200 rounded-xl shadow-lg p-5 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
               <h3 className="font-display font-bold text-sm text-slate-900">
                 Simulyator Sazlamalary
@@ -636,6 +946,166 @@ export function SimulatorPage({
             </div>
 
             <div className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Dron 3D Modeli (.glb)
+                </label>
+                <select
+                  data-testid="drone-model-select"
+                  value={settings.droneModel ?? 'cadet-fpv-glb'}
+                  onChange={(e) =>
+                    setSettings((s) => ({
+                      ...s,
+                      droneModel: e.target.value as DroneModelPreset,
+                    }))
+                  }
+                  className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 bg-slate-50"
+                >
+                  <option value="cadet-fpv-glb">Harby Talyp 7&quot; FPV (.glb)</option>
+                  <option value="dji-mavic">DJI Mavic 3 (Prosedural)</option>
+                  {settings.customGlbUrl && (
+                    <option value="custom-glb">
+                      Ýüklenen: {settings.customGlbName ?? 'Model.glb'}
+                    </option>
+                  )}
+                </select>
+                <label className="mt-2 flex items-center justify-center gap-1.5 w-full px-2.5 py-1.5 rounded-lg border border-dashed border-sky-300 bg-sky-50/70 hover:bg-sky-50 text-sky-800 font-semibold cursor-pointer">
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>Dron .glb faýl ýükle</span>
+                  <input
+                    data-testid="drone-glb-upload"
+                    type="file"
+                    accept=".glb,.GLB"
+                    onChange={handleGlbFileChange}
+                    className="sr-only"
+                  />
+                </label>
+                {settings.droneModel === 'custom-glb' && (
+                  <p
+                    data-testid="drone-glb-status"
+                    className={`mt-1 text-[10px] font-semibold ${
+                      droneGlbStatus === 'error'
+                        ? 'text-red-600'
+                        : droneGlbStatus === 'loading'
+                        ? 'text-sky-600'
+                        : 'text-teal-700'
+                    }`}
+                  >
+                    {droneGlbStatus === 'error'
+                      ? 'Faýl okalmady (.glb görnüşini barlaň).'
+                      : droneGlbStatus === 'loading'
+                      ? 'Dron modeli ýüklenýär...'
+                      : `Taýýar: ${settings.customGlbName ?? 'Model.glb'}`}
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Tank Nyşan 3D Modeli (.glb)
+                </label>
+                <select
+                  data-testid="tank-model-select"
+                  value={settings.tankModel ?? 'procedural'}
+                  onChange={(e) =>
+                    setSettings((s) => ({
+                      ...s,
+                      tankModel: e.target.value as TankModelPreset,
+                    }))
+                  }
+                  className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 bg-slate-50"
+                >
+                  <option value="procedural">Standart 3D Tank (T-72)</option>
+                  {settings.customTankGlbUrl && (
+                    <option value="custom-glb">
+                      Ýüklenen: {settings.customTankGlbName ?? 'Tank.glb'}
+                    </option>
+                  )}
+                </select>
+                <label className="mt-2 flex items-center justify-center gap-1.5 w-full px-2.5 py-1.5 rounded-lg border border-dashed border-orange-300 bg-orange-50/70 hover:bg-orange-50 text-orange-800 font-semibold cursor-pointer">
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>Tank .glb faýl ýükle</span>
+                  <input
+                    data-testid="tank-glb-upload"
+                    type="file"
+                    accept=".glb,.GLB"
+                    onChange={handleTankGlbFileChange}
+                    className="sr-only"
+                  />
+                </label>
+                {settings.tankModel === 'custom-glb' && (
+                  <p
+                    data-testid="tank-glb-status"
+                    className={`mt-1 text-[10px] font-semibold ${
+                      tankGlbStatus === 'error'
+                        ? 'text-red-600'
+                        : tankGlbStatus === 'loading'
+                        ? 'text-orange-600'
+                        : 'text-teal-700'
+                    }`}
+                  >
+                    {tankGlbStatus === 'error'
+                      ? 'Tank .glb faýly okalmady.'
+                      : tankGlbStatus === 'loading'
+                      ? 'Tank modeli ýüklenýär...'
+                      : `Taýýar: ${settings.customTankGlbName ?? 'Tank.glb'}`}
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Söweş Maşyny (Brone-awto) (.glb)
+                </label>
+                <select
+                  data-testid="vehicle-model-select"
+                  value={settings.vehicleModel ?? 'procedural'}
+                  onChange={(e) =>
+                    setSettings((s) => ({
+                      ...s,
+                      vehicleModel: e.target.value as VehicleModelPreset,
+                    }))
+                  }
+                  className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 bg-slate-50"
+                >
+                  <option value="procedural">Standart Brone-awto (Prosedural)</option>
+                  {settings.customVehicleGlbUrl && (
+                    <option value="custom-glb">
+                      Ýüklenen: {settings.customVehicleGlbName ?? 'Masyn.glb'}
+                    </option>
+                  )}
+                </select>
+                <label className="mt-2 flex items-center justify-center gap-1.5 w-full px-2.5 py-1.5 rounded-lg border border-dashed border-amber-300 bg-amber-50/70 hover:bg-amber-50 text-amber-900 font-semibold cursor-pointer">
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>Söweş maşyny .glb ýükle</span>
+                  <input
+                    data-testid="vehicle-glb-upload"
+                    type="file"
+                    accept=".glb,.GLB"
+                    onChange={handleVehicleGlbFileChange}
+                    className="sr-only"
+                  />
+                </label>
+                {settings.vehicleModel === 'custom-glb' && (
+                  <p
+                    data-testid="vehicle-glb-status"
+                    className={`mt-1 text-[10px] font-semibold ${
+                      vehicleGlbStatus === 'error'
+                        ? 'text-red-600'
+                        : vehicleGlbStatus === 'loading'
+                        ? 'text-amber-700'
+                        : 'text-teal-700'
+                    }`}
+                  >
+                    {vehicleGlbStatus === 'error'
+                      ? 'Söweş maşyny .glb faýly okalmady.'
+                      : vehicleGlbStatus === 'loading'
+                      ? 'Söweş maşyny modeli ýüklenýär...'
+                      : `Taýýar: ${settings.customVehicleGlbName ?? 'Masyn.glb'}`}
+                  </p>
+                )}
+              </div>
+
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Gurşaw</label>
                 <select
@@ -721,7 +1191,7 @@ export function SimulatorPage({
         )}
 
         {/* Pause / Crash / Mission Complete Modals */}
-        {paused && !telemetry.crashed && !telemetry.missionCompleted && (
+        {paused && !telemetry.crashed && !telemetry.missionCompleted && !(isTargetHunt && targetGame.waveCleared) && (
           <div className="absolute inset-0 z-30 bg-slate-900/35 flex items-center justify-center p-4">
             <div className="bg-white border border-slate-200 rounded-2xl p-6 max-w-sm w-full shadow-xl space-y-4 text-center">
               <h2 className="font-display font-bold text-xl text-slate-900">Uçuş Duruzylan</h2>
@@ -802,7 +1272,61 @@ export function SimulatorPage({
           </div>
         )}
 
-        {telemetry.missionCompleted && !telemetry.crashed && (
+        {isTargetHunt && targetGame.waveCleared && !telemetry.crashed && (
+          <div className="absolute inset-0 z-30 bg-slate-900/45 flex items-center justify-center p-4">
+            <div className="bg-white border border-orange-200 rounded-2xl p-6 max-w-sm w-full shadow-xl space-y-4 text-center">
+              <div className="mx-auto w-12 h-12 rounded-full bg-orange-50 flex items-center justify-center text-orange-600">
+                <Flame className="w-6 h-6" />
+              </div>
+              <div>
+                <h2 className="font-display font-bold text-xl text-slate-900">
+                  Tolkun #{targetGame.wave} Ýok Edildi!
+                </h2>
+                <p className="text-sm text-slate-600 mt-1">
+                  Ähli hereketli tanklar we brone-awto nyşanlar üstünlikli uruldy.
+                </p>
+              </div>
+              <div className="grid grid-cols-3 gap-2 bg-slate-50 p-3 rounded-xl text-xs">
+                <div>
+                  <div className="text-slate-500">Utuk</div>
+                  <div className="font-bold text-orange-600 font-mono-tabular">
+                    {targetGame.score}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-slate-500">Nyşan</div>
+                  <div className="font-bold text-slate-900 font-mono-tabular">
+                    {targetGame.hits} / {targetGame.targets.length}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-slate-500">Dron sany</div>
+                  <div className="font-bold text-slate-900 font-mono-tabular">
+                    {targetGame.dronesUsed}
+                  </div>
+                </div>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={handleNextWave}
+                  className="flex-1 py-2.5 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-sm font-semibold"
+                >
+                  Indiki Tolkun (#{targetGame.wave + 1})
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRestart}
+                  className="px-4 py-2.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-800 text-sm font-semibold"
+                >
+                  Täzeden
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {!isTargetHunt && telemetry.missionCompleted && !telemetry.crashed && (
           <div className="absolute inset-0 z-30 bg-slate-900/35 flex items-center justify-center p-4">
             <div className="bg-white border border-teal-200 rounded-2xl p-6 max-w-sm w-full shadow-xl space-y-4 text-center">
               <div className="mx-auto w-11 h-11 rounded-full bg-teal-50 flex items-center justify-center text-teal-600">

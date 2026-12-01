@@ -220,8 +220,10 @@ export function stepDronePhysics(
   }
 
   // Forward/right horizontal thrust rotated by yaw
-  const forwardThrust = hasPower ? Math.sin(next.pitch) * 26.0 : 0;
-  const strafeThrust = hasPower ? -Math.sin(next.roll) * 26.0 : 0;
+  const isFpvHunt = settings.assistMode === 'acro' || settings.gameMode === 'target-hunt';
+  const thrustScale = isFpvHunt ? 38.0 : 26.0;
+  const forwardThrust = hasPower ? Math.sin(next.pitch) * thrustScale : 0;
+  const strafeThrust = hasPower ? -Math.sin(next.roll) * thrustScale : 0;
 
   const sinY = Math.sin(next.yaw);
   const cosY = Math.cos(next.yaw);
@@ -240,7 +242,7 @@ export function stepDronePhysics(
   const windVz = Math.sin(windRad) * effectiveWind * 0.38;
 
   // Aerodynamic drag
-  const drag = settings.assistMode === 'training' ? 2.6 : 1.75;
+  const drag = settings.assistMode === 'training' ? 2.6 : isFpvHunt ? 1.45 : 1.75;
   const windFactor = prev.landed ? 0 : 1;
 
   next.vx = prev.vx + (ax - (prev.vx - windVx * windFactor) * drag) * dt;
