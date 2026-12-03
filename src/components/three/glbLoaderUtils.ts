@@ -178,7 +178,11 @@ function collectValidMeshBounds(root: THREE.Object3D): MeshBoundsEntry[] {
   return entries;
 }
 
-function measureVisibleMeshBounds(root: THREE.Object3D, hideOutliers = false): THREE.Box3 {
+function measureVisibleMeshBounds(
+  root: THREE.Object3D,
+  hideOutliers = false,
+  ignoreOutliers = true
+): THREE.Box3 {
   const entries = collectValidMeshBounds(root);
   const combined = new THREE.Box3();
 
@@ -187,8 +191,8 @@ function measureVisibleMeshBounds(root: THREE.Object3D, hideOutliers = false): T
     return combined;
   }
 
-  // Filter out giant studio floor/dome outlier meshes (e.g. >12x median mesh size) so the drone/vehicle never shrinks to 1mm
-  if (entries.length >= 3) {
+  // Filter out giant studio floor/dome outlier meshes (e.g. >12x median mesh size) for vehicles/drones
+  if (ignoreOutliers && entries.length >= 3) {
     const sortedDims = [...entries].map((e) => e.maxDim).sort((a, b) => a - b);
     const medianDim = sortedDims[Math.floor(sortedDims.length / 2)] || 1;
     let includedCount = 0;
@@ -217,6 +221,12 @@ function measureVisibleMeshBounds(root: THREE.Object3D, hideOutliers = false): T
 
 function linearLuminance(c: THREE.Color): number {
   return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+}
+
+function isNearAchromaticWhite(c: THREE.Color): boolean {
+  const maxC = Math.max(c.r, c.g, c.b);
+  const minC = Math.min(c.r, c.g, c.b);
+  return maxC - minC <= 0.08 && linearLuminance(c) > 0.36;
 }
 
 function pickTacticalClayColor(partHint: string, meshIndex: number): number {
@@ -267,8 +277,15 @@ function fixLoadedMaterial(
     }
 
     const baseColor = mat.color ? mat.color.clone() : new THREE.Color(0x8896a6);
-    if (!mat.map && !hasVertexColors && linearLuminance(baseColor) > 0.36) {
-      baseColor.setHex(pickTacticalClayColor(partHint, meshIndex));
+    if (!mat.map && !hasVertexColors) {
+      if (isNearAchromaticWhite(baseColor)) {
+        baseColor.setHex(pickTacticalClayColor(partHint, meshIndex));
+      } else {
+        const lum = linearLuminance(baseColor);
+        if (lum > 0.65) {
+          baseColor.multiplyScalar(0.65 / lum);
+        }
+      }
     }
 
     const lit = new THREE.MeshStandardMaterial({
@@ -314,10 +331,17 @@ function fixLoadedMaterial(
     }
 
     // Untextured clay/white CAD or missing-texture models: pull below ACES clipping threshold & separate parts
-    if (!mat.map && !mat.vertexColors && mat.color && linearLuminance(mat.color) > 0.36) {
-      mat.color.setHex(pickTacticalClayColor(partHint, meshIndex));
-      mat.roughness = Math.max(mat.roughness ?? 0.5, 0.5);
-      mat.metalness = Math.min(mat.metalness ?? 0.2, 0.42);
+    if (!mat.map && !mat.vertexColors && mat.color) {
+      if (isNearAchromaticWhite(mat.color)) {
+        mat.color.setHex(pickTacticalClayColor(partHint, meshIndex));
+        mat.roughness = Math.max(mat.roughness ?? 0.5, 0.5);
+        mat.metalness = Math.min(mat.metalness ?? 0.2, 0.42);
+      } else {
+        const lum = linearLuminance(mat.color);
+        if (lum > 0.65) {
+          mat.color.multiplyScalar(0.65 / lum);
+        }
+      }
     }
 
     mat.needsUpdate = true;
@@ -329,8 +353,15 @@ function fixLoadedMaterial(
       mat.map.colorSpace = THREE.SRGBColorSpace;
       mat.map.needsUpdate = true;
     }
-    if (!mat.map && !mat.vertexColors && linearLuminance(mat.color) > 0.36) {
-      mat.color.setHex(pickTacticalClayColor(partHint, meshIndex));
+    if (!mat.map && !mat.vertexColors) {
+      if (isNearAchromaticWhite(mat.color)) {
+        mat.color.setHex(pickTacticalClayColor(partHint, meshIndex));
+      } else {
+        const lum = linearLuminance(mat.color);
+        if (lum > 0.65) {
+          mat.color.multiplyScalar(0.65 / lum);
+        }
+      }
     }
     mat.needsUpdate = true;
   }
@@ -343,11 +374,17 @@ export interface NormalizedGlbResult {
   rotors: THREE.Object3D[];
 }
 
+export interface SanitizeGlbOptions {
+  ignoreOutliers?: boolean;
+}
+
 export function sanitizeAndNormalizeGlb(
   modelScene: THREE.Group,
   targetSpanM: number,
-  pivotMode: 'center' | 'bottom-center'
+  pivotMode: 'center' | 'bottom-center',
+  options: SanitizeGlbOptions = {}
 ): NormalizedGlbResult {
+  const { ignoreOutliers = true } = options;
   const rotors: THREE.Object3D[] = [];
   const toRemove: THREE.Object3D[] = [];
   const allMeshes: THREE.Mesh[] = [];
@@ -403,7 +440,7 @@ export function sanitizeAndNormalizeGlb(
         !hasVertexColors &&
         'color' in m &&
         m.color instanceof THREE.Color &&
-        linearLuminance(m.color) > 0.36;
+        isNearAchromaticWhite(m.color);
       // Clone shared white-clay material per mesh so rotors, arms, and body receive distinct tactical shading
       const targetMat =
         isUntexturedClay && (materialUseCount.get(m) ?? 0) > 1 ? m.clone() : m;
@@ -424,7 +461,7 @@ export function sanitizeAndNormalizeGlb(
   const innerWrapper = new THREE.Group();
   innerWrapper.add(modelScene);
 
-  const initialBox = measureVisibleMeshBounds(innerWrapper, true);
+  const initialBox = measureVisibleMeshBounds(innerWrapper, ignoreOutliers, ignoreOutliers);
   const rawSize = new THREE.Vector3();
   initialBox.getSize(rawSize);
 
@@ -437,7 +474,7 @@ export function sanitizeAndNormalizeGlb(
     innerWrapper.scale.setScalar(normScale);
   }
 
-  const scaledBox = measureVisibleMeshBounds(innerWrapper, false);
+  const scaledBox = measureVisibleMeshBounds(innerWrapper, false, ignoreOutliers);
   const scaledCenter = new THREE.Vector3();
   scaledBox.getCenter(scaledCenter);
 
@@ -515,4 +552,49 @@ export function cloneGlbForTargetInstance(
     }
   });
   return cloned;
+}
+
+const sharedGlbTemplateCache = new Map<string, Promise<THREE.Group>>();
+
+export function loadCachedGlbTemplate(
+  url: string,
+  targetSpanM: number,
+  pivotMode: 'center' | 'bottom-center',
+  gl: THREE.WebGLRenderer,
+  options: SanitizeGlbOptions = {}
+): Promise<THREE.Group> {
+  const ignoreOutliers = options.ignoreOutliers ?? true;
+  const cacheKey = `${url}::${targetSpanM}::${pivotMode}::${ignoreOutliers ? '1' : '0'}`;
+  const existing = sharedGlbTemplateCache.get(cacheKey);
+  if (existing) return existing;
+
+  const promise = new Promise<THREE.Group>((resolve, reject) => {
+    const loader = createConfiguredGltfLoader(gl);
+    loadGlbAsset(
+      loader,
+      url,
+      (gltf) => {
+        const { root } = sanitizeAndNormalizeGlb(gltf.scene, targetSpanM, pivotMode, options);
+        resolve(root);
+      },
+      (err) => {
+        sharedGlbTemplateCache.delete(cacheKey);
+        reject(err);
+      }
+    );
+  });
+
+  sharedGlbTemplateCache.set(cacheKey, promise);
+  return promise;
+}
+
+export function evictInactiveBlobTemplates(activeUrls: (string | null | undefined)[]): void {
+  const activeSet = new Set(activeUrls.filter((u): u is string => Boolean(u)));
+  for (const [k, promise] of sharedGlbTemplateCache.entries()) {
+    const urlPart = k.split('::')[0];
+    if (urlPart.startsWith('blob:') && !activeSet.has(urlPart)) {
+      void promise.then((grp) => disposeObject3D(grp)).catch(() => {});
+      sharedGlbTemplateCache.delete(k);
+    }
+  }
 }

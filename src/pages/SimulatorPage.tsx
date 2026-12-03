@@ -23,6 +23,10 @@ import {
 } from 'lucide-react';
 import { SimulatorCanvas } from '../components/three/SimulatorCanvas';
 import {
+  sampleCustomCityGroundY,
+  type CustomCitySpatialData,
+} from '../components/three/customCitySpatial';
+import {
   registerGlbBuffer,
   unregisterGlbBuffer,
 } from '../components/three/glbLoaderUtils';
@@ -30,16 +34,19 @@ import { CityMinimap } from '../components/CityMinimap';
 import {
   computeFlightTelemetryExtras,
   createInitialDroneState,
+  LANDING_PAD_POS,
 } from '../sim/physics';
 import { createInitialTargetGameState, type TargetGameState } from '../sim/targets';
 import { formatFlightTimer } from '../utils/filtering';
 import type {
   CameraMode,
+  CityModelPreset,
   DroneModelPreset,
   DroneState,
   EnvironmentPreset,
   FlightAssistMode,
   MissionConfig,
+  ParkedCarModelPreset,
   SimControlInput,
   SimSettings,
   SimulatorMode,
@@ -88,14 +95,25 @@ export function SimulatorPage({
     vehicleModel: 'procedural',
     customVehicleGlbUrl: null,
     customVehicleGlbName: null,
+    parkedCarModel: 'procedural',
+    customParkedCarGlbUrl: null,
+    customParkedCarGlbName: null,
+    cityModel: 'modern-metropolis',
+    customCityGlbUrl: null,
+    customCityGlbName: null,
     gameMode: activeMission?.isTargetHunt !== false ? 'target-hunt' : 'waypoint-training',
   }));
   const customGlbUrlRef = useRef<string | null>(null);
   const customTankGlbUrlRef = useRef<string | null>(null);
   const customVehicleGlbUrlRef = useRef<string | null>(null);
+  const customParkedCarGlbUrlRef = useRef<string | null>(null);
+  const customCityGlbUrlRef = useRef<string | null>(null);
   const [droneGlbStatus, setDroneGlbStatus] = useState<'loading' | 'ready' | 'error'>('ready');
   const [tankGlbStatus, setTankGlbStatus] = useState<'loading' | 'ready' | 'error'>('ready');
   const [vehicleGlbStatus, setVehicleGlbStatus] = useState<'loading' | 'ready' | 'error'>('ready');
+  const [parkedCarGlbStatus, setParkedCarGlbStatus] = useState<'loading' | 'ready' | 'error'>('ready');
+  const [cityGlbStatus, setCityGlbStatus] = useState<'loading' | 'ready' | 'error'>('ready');
+  const [customCitySpatial, setCustomCitySpatial] = useState<CustomCitySpatialData | null>(null);
 
   useEffect(() => {
     return () => {
@@ -110,6 +128,14 @@ export function SimulatorPage({
       if (customVehicleGlbUrlRef.current) {
         unregisterGlbBuffer(customVehicleGlbUrlRef.current);
         URL.revokeObjectURL(customVehicleGlbUrlRef.current);
+      }
+      if (customParkedCarGlbUrlRef.current) {
+        unregisterGlbBuffer(customParkedCarGlbUrlRef.current);
+        URL.revokeObjectURL(customParkedCarGlbUrlRef.current);
+      }
+      if (customCityGlbUrlRef.current) {
+        unregisterGlbBuffer(customCityGlbUrlRef.current);
+        URL.revokeObjectURL(customCityGlbUrlRef.current);
       }
     };
   }, []);
@@ -187,6 +213,58 @@ export function SimulatorPage({
       }));
     } catch {
       setVehicleGlbStatus('error');
+    }
+  };
+
+  const handleParkedCarGlbFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setParkedCarGlbStatus('loading');
+    try {
+      const buffer = await file.arrayBuffer();
+      if (customParkedCarGlbUrlRef.current) {
+        unregisterGlbBuffer(customParkedCarGlbUrlRef.current);
+        URL.revokeObjectURL(customParkedCarGlbUrlRef.current);
+      }
+      const nextUrl = URL.createObjectURL(file);
+      registerGlbBuffer(nextUrl, buffer);
+      customParkedCarGlbUrlRef.current = nextUrl;
+      setSettings((prev) => ({
+        ...prev,
+        environment: 'urban-inspection',
+        parkedCarModel: 'custom-glb',
+        customParkedCarGlbUrl: nextUrl,
+        customParkedCarGlbName: file.name,
+      }));
+    } catch {
+      setParkedCarGlbStatus('error');
+    }
+  };
+
+  const handleCityGlbFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setCityGlbStatus('loading');
+    try {
+      const buffer = await file.arrayBuffer();
+      if (customCityGlbUrlRef.current) {
+        unregisterGlbBuffer(customCityGlbUrlRef.current);
+        URL.revokeObjectURL(customCityGlbUrlRef.current);
+      }
+      const nextUrl = URL.createObjectURL(file);
+      registerGlbBuffer(nextUrl, buffer);
+      customCityGlbUrlRef.current = nextUrl;
+      setSettings((prev) => ({
+        ...prev,
+        environment: 'urban-inspection',
+        cityModel: 'custom-glb',
+        customCityGlbUrl: nextUrl,
+        customCityGlbName: file.name,
+      }));
+    } catch {
+      setCityGlbStatus('error');
     }
   };
 
@@ -333,9 +411,24 @@ export function SimulatorPage({
     [activeMission?.id, onRecordFlight]
   );
 
+  const activeCitySpatial =
+    settings.environment === 'urban-inspection' &&
+    settings.cityModel === 'custom-glb' &&
+    settings.customCityGlbUrl
+      ? customCitySpatial
+      : null;
+
   const telemetryExtras = useMemo(
-    () => computeFlightTelemetryExtras(telemetry, settings.environment),
-    [telemetry, settings.environment]
+    () =>
+      computeFlightTelemetryExtras(
+        telemetry,
+        settings.environment,
+        activeCitySpatial?.hasGroundMesh
+          ? (x, z) => sampleCustomCityGroundY(activeCitySpatial, x, z)
+          : undefined,
+        activeCitySpatial?.padPos ?? LANDING_PAD_POS
+      ),
+    [telemetry, settings.environment, activeCitySpatial]
   );
   const pitchDeg = Math.round((telemetry.pitch * 180) / Math.PI);
   const rollDeg = Math.round((telemetry.roll * 180) / Math.PI);
@@ -531,6 +624,9 @@ export function SimulatorPage({
           onDroneModelStatusChange={setDroneGlbStatus}
           onTankModelStatusChange={setTankGlbStatus}
           onVehicleModelStatusChange={setVehicleGlbStatus}
+          onParkedCarModelStatusChange={setParkedCarGlbStatus}
+          onCityModelStatusChange={setCityGlbStatus}
+          onCustomCitySpatialChange={setCustomCitySpatial}
         />
 
         {/* Flight HUD Overlay (No backdrop-blur over WebGL!) */}
@@ -847,6 +943,8 @@ export function SimulatorPage({
             <div className="hidden sm:flex flex-col items-start gap-2">
               <CityMinimap
                 environment={settings.environment}
+                cityModel={settings.cityModel}
+                customCitySpatial={activeCitySpatial}
                 telemetry={telemetry}
                 mission={activeMission}
                 targets={isTargetHunt ? targetGame.targets : []}
@@ -1102,6 +1200,118 @@ export function SimulatorPage({
                       : vehicleGlbStatus === 'loading'
                       ? 'Söweş maşyny modeli ýüklenýär...'
                       : `Taýýar: ${settings.customVehicleGlbName ?? 'Masyn.glb'}`}
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Şäher Görnüşi / 3D Modeli (.glb)
+                </label>
+                <select
+                  data-testid="city-model-select"
+                  value={settings.cityModel ?? 'modern-metropolis'}
+                  onChange={(e) =>
+                    setSettings((s) => ({
+                      ...s,
+                      environment: 'urban-inspection',
+                      cityModel: e.target.value as CityModelPreset,
+                    }))
+                  }
+                  className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 bg-slate-50"
+                >
+                  <option value="modern-metropolis">Standart Häzirki Zaman Şäher</option>
+                  <option value="tactical-outpost">Harby Şäherçe (Bazasy)</option>
+                  <option value="night-cyber">Gijeki Şäher (Yşykly)</option>
+                  {settings.customCityGlbUrl && (
+                    <option value="custom-glb">
+                      Ýüklenen: {settings.customCityGlbName ?? 'Saher.glb'}
+                    </option>
+                  )}
+                </select>
+                <label className="mt-2 flex items-center justify-center gap-1.5 w-full px-2.5 py-1.5 rounded-lg border border-dashed border-indigo-300 bg-indigo-50/70 hover:bg-indigo-50 text-indigo-900 font-semibold cursor-pointer">
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>Şäher .glb faýl ýükle</span>
+                  <input
+                    data-testid="city-glb-upload"
+                    type="file"
+                    accept=".glb,.GLB"
+                    onChange={handleCityGlbFileChange}
+                    className="sr-only"
+                  />
+                </label>
+                {settings.cityModel === 'custom-glb' && (
+                  <p
+                    data-testid="city-glb-status"
+                    className={`mt-1 text-[10px] font-semibold ${
+                      cityGlbStatus === 'error'
+                        ? 'text-red-600'
+                        : cityGlbStatus === 'loading'
+                        ? 'text-indigo-700'
+                        : 'text-teal-700'
+                    }`}
+                  >
+                    {cityGlbStatus === 'error'
+                      ? 'Şäher .glb faýly okalmady.'
+                      : cityGlbStatus === 'loading'
+                      ? 'Şäher 3D modeli ýüklenýär...'
+                      : `Taýýar: ${settings.customCityGlbName ?? 'Saher.glb'}`}
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Duran Awtoulaglar (.glb)
+                </label>
+                <select
+                  data-testid="parked-car-model-select"
+                  value={settings.parkedCarModel ?? 'procedural'}
+                  onChange={(e) =>
+                    setSettings((s) => ({
+                      ...s,
+                      environment: 'urban-inspection',
+                      parkedCarModel: e.target.value as ParkedCarModelPreset,
+                    }))
+                  }
+                  className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 bg-slate-50"
+                >
+                  <option value="procedural">Standart Garyşyk (Sedan / SUV)</option>
+                  <option value="sedan">Sport Sedan</option>
+                  <option value="suv">Taktiki SUV</option>
+                  {settings.customParkedCarGlbUrl && (
+                    <option value="custom-glb">
+                      Ýüklenen: {settings.customParkedCarGlbName ?? 'Awtoulag.glb'}
+                    </option>
+                  )}
+                </select>
+                <label className="mt-2 flex items-center justify-center gap-1.5 w-full px-2.5 py-1.5 rounded-lg border border-dashed border-emerald-300 bg-emerald-50/70 hover:bg-emerald-50 text-emerald-900 font-semibold cursor-pointer">
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>Duran awtoulag .glb ýükle</span>
+                  <input
+                    data-testid="parked-car-glb-upload"
+                    type="file"
+                    accept=".glb,.GLB"
+                    onChange={handleParkedCarGlbFileChange}
+                    className="sr-only"
+                  />
+                </label>
+                {settings.parkedCarModel === 'custom-glb' && (
+                  <p
+                    data-testid="parked-car-glb-status"
+                    className={`mt-1 text-[10px] font-semibold ${
+                      parkedCarGlbStatus === 'error'
+                        ? 'text-red-600'
+                        : parkedCarGlbStatus === 'loading'
+                        ? 'text-emerald-700'
+                        : 'text-teal-700'
+                    }`}
+                  >
+                    {parkedCarGlbStatus === 'error'
+                      ? 'Duran awtoulag .glb faýly okalmady.'
+                      : parkedCarGlbStatus === 'loading'
+                      ? 'Awtoulag modeli ýüklenýär...'
+                      : `Taýýar: ${settings.customParkedCarGlbName ?? 'Awtoulag.glb'}`}
                   </p>
                 )}
               </div>

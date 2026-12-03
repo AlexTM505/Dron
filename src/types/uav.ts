@@ -133,6 +133,12 @@ export type DroneModelPreset = 'cadet-fpv-glb' | 'dji-mavic' | 'custom-glb';
 export type TargetModelPreset = 'procedural' | 'custom-glb';
 export type TankModelPreset = TargetModelPreset;
 export type VehicleModelPreset = TargetModelPreset;
+export type ParkedCarModelPreset = 'procedural' | 'sedan' | 'suv' | 'custom-glb';
+export type CityModelPreset =
+  | 'modern-metropolis'
+  | 'tactical-outpost'
+  | 'night-cyber'
+  | 'custom-glb';
 export type SimulatorMode = 'target-hunt' | 'waypoint-training';
 
 export interface SimSettings {
@@ -152,6 +158,12 @@ export interface SimSettings {
   vehicleModel?: VehicleModelPreset;
   customVehicleGlbUrl?: string | null;
   customVehicleGlbName?: string | null;
+  parkedCarModel?: ParkedCarModelPreset;
+  customParkedCarGlbUrl?: string | null;
+  customParkedCarGlbName?: string | null;
+  cityModel?: CityModelPreset;
+  customCityGlbUrl?: string | null;
+  customCityGlbName?: string | null;
   gameMode?: SimulatorMode;
 }
 

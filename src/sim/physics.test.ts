@@ -154,3 +154,34 @@ test('computeFlightTelemetryExtras maps North (-Z), East (+X), and yaw heading a
   assert.ok(Math.abs(movedTelemetry.groundSpeedKmh - 36) < 0.01);
 });
 
+test('high-speed drone swept collision stops outside thin building wall without tunneling through', () => {
+  const thinWall = {
+    id: 'thin-wall',
+    x: 0,
+    y: 0,
+    z: -10,
+    width: 20,
+    height: 15,
+    depth: 0.6,
+    kind: 'building' as const,
+  };
+  let state = createInitialDroneState();
+  state.x = 0;
+  state.y = 4;
+  state.z = -8.9;
+  state.vz = -45; // Fast enough to jump across 0.6m wall in 1 step if unswept
+  state.landed = false;
+
+  const after = stepDronePhysics(
+    state,
+    { pitchInput: 1, rollInput: 0, yawInput: 0, throttleInput: 0 },
+    { ...defaultSettings, environment: 'urban-inspection', assistMode: 'acro' },
+    [thinWall],
+    null,
+    0.05
+  );
+
+  assert.equal(after.crashed, true);
+  assert.ok(after.z > -9.7, `Drone tunneled past thin wall to z=${after.z}`);
+});
+

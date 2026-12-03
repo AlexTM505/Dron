@@ -3,11 +3,19 @@ import { Canvas, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { getEnvironmentObstacles, groundHeightAt, LANDING_PAD_POS } from '../sim/physics';
 import { detectSoftwareWebGL } from './three/webglUtils';
+import type { CustomCitySpatialData } from './three/customCitySpatial';
 import type { SimTarget } from '../sim/targets';
-import type { DroneState, EnvironmentPreset, MissionConfig } from '../types/uav';
+import type {
+  CityModelPreset,
+  DroneState,
+  EnvironmentPreset,
+  MissionConfig,
+} from '../types/uav';
 
 interface CityMinimapProps {
   environment: EnvironmentPreset;
+  cityModel?: CityModelPreset;
+  customCitySpatial?: CustomCitySpatialData | null;
   telemetry: DroneState;
   mission: MissionConfig | null;
   targets?: SimTarget[];
@@ -16,6 +24,8 @@ interface CityMinimapProps {
 
 interface MinimapSceneProps {
   environment: EnvironmentPreset;
+  cityModel?: CityModelPreset;
+  customCitySpatial?: CustomCitySpatialData | null;
   telemetry: DroneState;
   mission: MissionConfig | null;
   targets?: SimTarget[];
@@ -24,16 +34,25 @@ interface MinimapSceneProps {
 
 function MinimapScene({
   environment,
+  cityModel = 'modern-metropolis',
+  customCitySpatial = null,
   telemetry,
   mission,
   targets = [],
   lockedTargetId = null,
 }: MinimapSceneProps) {
   const { gl, scene, camera, advance } = useThree();
-  const obstacles = useMemo(() => getEnvironmentObstacles(environment), [environment]);
+  const isCity = environment === 'urban-inspection';
+  const isCustomCityGlb = isCity && cityModel === 'custom-glb' && Boolean(customCitySpatial);
+  const obstacles = useMemo(
+    () =>
+      isCustomCityGlb && customCitySpatial
+        ? customCitySpatial.obstacles
+        : getEnvironmentObstacles(environment),
+    [environment, isCustomCityGlb, customCitySpatial]
+  );
   const lastRenderTimeRef = useRef(0);
   const timerRef = useRef<number | null>(null);
-  const isCity = environment === 'urban-inspection';
 
   // Position isometric 3D radar camera & render on demand when telemetry/scene updates
   useEffect(() => {
@@ -71,6 +90,8 @@ function MinimapScene({
     targets,
     lockedTargetId,
     environment,
+    cityModel,
+    customCitySpatial,
     mission?.id,
     gl,
     scene,
@@ -78,20 +99,30 @@ function MinimapScene({
     advance,
   ]);
 
+  const padPos =
+    isCustomCityGlb && customCitySpatial ? customCitySpatial.padPos : { ...LANDING_PAD_POS, y: 0 };
+  const isNightCity = isCity && cityModel === 'night-cyber';
+
   return (
     <>
-      <color attach="background" args={[isCity ? '#dbeafe' : '#e2e8f0']} />
+      <color
+        attach="background"
+        args={[isNightCity ? '#0f172a' : isCity ? '#dbeafe' : '#e2e8f0']}
+      />
       <hemisphereLight args={[0xffffff, 0x64748b, 1.1]} />
       <directionalLight position={[25, 45, 20]} intensity={1.4} color={0xfff7ed} />
 
       {/* Ground Base */}
       <mesh position={[0, -0.05, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[160, 160]} />
-        <meshStandardMaterial color={isCity ? 0xe2e8f0 : 0xdbeafe} roughness={0.9} />
+        <meshStandardMaterial
+          color={isNightCity ? 0x1e293b : isCustomCityGlb ? 0xcbd5e1 : isCity ? 0xe2e8f0 : 0xdbeafe}
+          roughness={0.9}
+        />
       </mesh>
 
-      {/* 3D City Avenues & Park Strips */}
-      {isCity && (
+      {/* 3D City Avenues & Park Strips (procedural city only; hidden when custom GLB city is loaded) */}
+      {isCity && !isCustomCityGlb && (
         <group position={[0, 0.02, 0]}>
           {/* Main Central Boulevards */}
           <mesh rotation={[-Math.PI / 2, 0, 0]}>
@@ -131,8 +162,8 @@ function MinimapScene({
       )}
 
       {/* 3D Helipad Disc */}
-      <mesh position={[LANDING_PAD_POS.x, 0.08, LANDING_PAD_POS.z]}>
-        <cylinderGeometry args={[LANDING_PAD_POS.radius, LANDING_PAD_POS.radius, 0.12, 20]} />
+      <mesh position={[padPos.x, padPos.y + 0.08, padPos.z]}>
+        <cylinderGeometry args={[padPos.radius, padPos.radius, 0.12, 20]} />
         <meshStandardMaterial color={0x0284c7} roughness={0.5} />
       </mesh>
 
@@ -225,6 +256,8 @@ function MinimapScene({
 
 export function CityMinimap({
   environment,
+  cityModel = 'modern-metropolis',
+  customCitySpatial = null,
   telemetry,
   mission,
   targets = [],
@@ -232,11 +265,14 @@ export function CityMinimap({
 }: CityMinimapProps) {
   const isSoftwareGl = useMemo(() => detectSoftwareWebGL(), []);
   const isCity = environment === 'urban-inspection';
-  const envLabel = isCity
-    ? '3D Şäher Kartasy'
-    : environment === 'mountain-valley'
-    ? '3D Daglyk Jülge'
-    : '3D Meýdança';
+  const envLabel =
+    isCity && cityModel === 'custom-glb' && customCitySpatial
+      ? 'Ýüklenen 3D Karta'
+      : isCity
+      ? '3D Şäher Kartasy'
+      : environment === 'mountain-valley'
+      ? '3D Daglyk Jülge'
+      : '3D Meýdança';
 
   return (
     <div
@@ -244,7 +280,7 @@ export function CityMinimap({
       className="bg-white/95 border border-slate-200 rounded-xl p-2 shadow-sm w-[158px] hidden sm:block"
     >
       <div className="flex items-center justify-between text-[10px] font-semibold text-slate-700 mb-1 px-0.5">
-        <span>{envLabel}</span>
+        <span className="truncate">{envLabel}</span>
         <span className="font-mono-tabular text-sky-700">3D</span>
       </div>
       <div className="w-[140px] h-[140px] rounded-lg overflow-hidden border border-slate-200 bg-slate-100">
@@ -261,6 +297,8 @@ export function CityMinimap({
         >
           <MinimapScene
             environment={environment}
+            cityModel={cityModel}
+            customCitySpatial={customCitySpatial}
             telemetry={telemetry}
             mission={mission}
             targets={targets}

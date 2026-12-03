@@ -112,3 +112,50 @@ test('obstacle-aware auto-chase skirts city buildings and strikes distant target
   }
   assert.ok(hitTarget !== null, 'Expected drone to avoid city towers/buildings and strike target');
 });
+
+test('stepTargets prevents tanks and vehicles from driving straight through blocking buildings', () => {
+  const wallObstacle = {
+    id: 'test-wall',
+    x: 0,
+    y: 0,
+    z: -10,
+    width: 12,
+    height: 14,
+    depth: 6,
+    kind: 'building' as const,
+  };
+  let targets: import('./targets').SimTarget[] = [
+    {
+      id: 't1',
+      label: 'Tank',
+      kind: 'tank' as const,
+      x: 0,
+      y: 0,
+      z: 0,
+      vx: 0,
+      vz: 0,
+      yaw: 0,
+      speed: 8,
+      hitRadius: 2.55,
+      points: 150,
+      destroyed: false,
+      destroyedAtSec: null,
+      route: [
+        { x: 0, z: 0 },
+        { x: 0, z: -25 },
+      ],
+      routeIndex: 1,
+    },
+  ];
+
+  for (let i = 0; i < 120; i++) {
+    targets = stepTargets(targets, 'urban-inspection', 1 / 30, undefined, [wallObstacle]);
+    const t = targets[0];
+    const insideWall =
+      t.x >= wallObstacle.x - wallObstacle.width / 2 - 1.0 &&
+      t.x <= wallObstacle.x + wallObstacle.width / 2 + 1.0 &&
+      t.z >= wallObstacle.z - wallObstacle.depth / 2 - 1.0 &&
+      t.z <= wallObstacle.z + wallObstacle.depth / 2 + 1.0;
+    assert.equal(insideWall, false, `Target penetrated building at (${t.x.toFixed(2)}, ${t.z.toFixed(2)})`);
+  }
+});

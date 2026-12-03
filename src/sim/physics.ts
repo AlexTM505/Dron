@@ -123,10 +123,16 @@ export function checkObstacleCollision(
   z: number,
   obstacles: ObstacleBox[],
   env: EnvironmentPreset,
-  radius = DEFAULT_DRONE_RADIUS
+  radius = DEFAULT_DRONE_RADIUS,
+  groundSampler?: (x: number, z: number) => number
 ): ObstacleBox | null {
   for (const obs of obstacles) {
-    const baseY = groundHeightAt(obs.x, obs.z, env);
+    const baseY =
+      obs.y !== 0
+        ? obs.y
+        : groundSampler
+        ? groundSampler(obs.x, obs.z)
+        : groundHeightAt(obs.x, obs.z, env);
     const halfW = obs.width / 2 + radius;
     const halfD = obs.depth / 2 + radius;
     const topY = baseY + obs.height + radius * 0.4;
@@ -140,6 +146,41 @@ export function checkObstacleCollision(
     ) {
       return obs;
     }
+  }
+  return null;
+}
+
+export function checkSegmentObstacleCollision(
+  fromX: number,
+  fromY: number,
+  fromZ: number,
+  toX: number,
+  toY: number,
+  toZ: number,
+  obstacles: ObstacleBox[],
+  env: EnvironmentPreset,
+  radius = DEFAULT_DRONE_RADIUS,
+  groundSampler?: (x: number, z: number) => number
+): { obstacle: ObstacleBox; safeX: number; safeY: number; safeZ: number } | null {
+  if (obstacles.length === 0) return null;
+  const moveDist = Math.hypot(toX - fromX, toY - fromY, toZ - fromZ);
+  const steps = Math.max(1, Math.min(24, Math.ceil(moveDist / Math.max(0.25, radius * 0.45))));
+  let prevSafeX = fromX;
+  let prevSafeY = fromY;
+  let prevSafeZ = fromZ;
+
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    const sx = fromX + (toX - fromX) * t;
+    const sy = fromY + (toY - fromY) * t;
+    const sz = fromZ + (toZ - fromZ) * t;
+    const hit = checkObstacleCollision(sx, sy, sz, obstacles, env, radius, groundSampler);
+    if (hit) {
+      return { obstacle: hit, safeX: prevSafeX, safeY: prevSafeY, safeZ: prevSafeZ };
+    }
+    prevSafeX = sx;
+    prevSafeY = sy;
+    prevSafeZ = sz;
   }
   return null;
 }
@@ -158,13 +199,26 @@ export function normalizeGamepadInput(gp: Gamepad | null): SimControlInput | nul
   return { pitchInput, rollInput, yawInput, throttleInput };
 }
 
+export type CustomMeshSweepFn = (
+  fromX: number,
+  fromY: number,
+  fromZ: number,
+  toX: number,
+  toY: number,
+  toZ: number,
+  radius: number
+) => boolean;
+
 export function stepDronePhysics(
   prev: DroneState,
   input: SimControlInput,
   settings: SimSettings,
   obstacles: ObstacleBox[],
   mission: MissionConfig | null,
-  rawDt: number
+  rawDt: number,
+  groundSampler?: (x: number, z: number) => number,
+  padPos = LANDING_PAD_POS,
+  customMeshSweep?: CustomMeshSweepFn
 ): DroneState {
   if (prev.crashed) {
     return prev;
@@ -265,7 +319,9 @@ export function stepDronePhysics(
   }
 
   // Ground collision / landing check
-  const terrainY = groundHeightAt(next.x, next.z, settings.environment);
+  const terrainY = groundSampler
+    ? groundSampler(next.x, next.z)
+    : groundHeightAt(next.x, next.z, settings.environment);
   const minDroneCenterY = terrainY + 0.42;
 
   if (next.y <= minDroneCenterY) {
@@ -296,14 +352,43 @@ export function stepDronePhysics(
     next.vy = Math.min(0, next.vy);
   }
 
-  // Obstacle collision
-  const hitObstacle = checkObstacleCollision(next.x, next.y, next.z, obstacles, settings.environment);
-  if (hitObstacle) {
+  // Swept obstacle collision (AABB grid obstacles + optional real 3D mesh raycast)
+  const hitSegment = checkSegmentObstacleCollision(
+    prev.x,
+    prev.y,
+    prev.z,
+    next.x,
+    next.y,
+    next.z,
+    obstacles,
+    settings.environment,
+    DEFAULT_DRONE_RADIUS,
+    groundSampler
+  );
+  if (hitSegment) {
+    next.x = hitSegment.safeX;
+    next.y = hitSegment.safeY;
+    next.z = hitSegment.safeZ;
     next.crashed = true;
     next.vx = 0;
     next.vy = 0;
     next.vz = 0;
-    next.crashReason = `Päsgelçilige uruldy (${hitObstacle.kind})`;
+    next.crashReason = `Päsgelçilige uruldy (${hitSegment.obstacle.kind})`;
+    return next;
+  }
+
+  if (
+    customMeshSweep &&
+    customMeshSweep(prev.x, prev.y, prev.z, next.x, next.y, next.z, DEFAULT_DRONE_RADIUS)
+  ) {
+    next.x = prev.x;
+    next.y = prev.y;
+    next.z = prev.z;
+    next.crashed = true;
+    next.vx = 0;
+    next.vy = 0;
+    next.vz = 0;
+    next.crashReason = 'Binanyň diwaryna ýa-da päsgelçilige uruldy (building)';
     return next;
   }
 
@@ -343,8 +428,8 @@ export function stepDronePhysics(
     if (allWaypointsHit) {
       if (mission.requireLandingAtEnd) {
         const onPad =
-          Math.hypot(next.x - LANDING_PAD_POS.x, next.z - LANDING_PAD_POS.z) <=
-            LANDING_PAD_POS.radius &&
+          Math.hypot(next.x - padPos.x, next.z - padPos.z) <=
+            padPos.radius &&
           next.landed &&
           altitudeAgl < 0.25;
         if (onPad) {
@@ -387,7 +472,9 @@ const CARDINALS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
 
 export function computeFlightTelemetryExtras(
   state: DroneState,
-  env: EnvironmentPreset
+  env: EnvironmentPreset,
+  groundSampler?: (x: number, z: number) => number,
+  padPos = LANDING_PAD_POS
 ): FlightTelemetryExtras {
   const origin = ENV_GPS_ORIGINS[env];
   const dNorthM = -state.z;
@@ -405,12 +492,14 @@ export function computeFlightTelemetryExtras(
   const headingDeg = Math.round(normalizedDeg) % 360;
   const cardinal = CARDINALS[Math.round(normalizedDeg / 45) % 8];
 
-  const terrainY = groundHeightAt(state.x, state.z, env);
+  const terrainY = groundSampler
+    ? groundSampler(state.x, state.z)
+    : groundHeightAt(state.x, state.z, env);
   const altitudeAglM = Math.max(0, state.y - terrainY - 0.42);
   const altitudeAslM = origin.baseAsl + terrainY + altitudeAglM;
   const homeDistanceM = Math.hypot(
-    state.x - LANDING_PAD_POS.x,
-    state.z - LANDING_PAD_POS.z
+    state.x - padPos.x,
+    state.z - padPos.z
   );
   const groundSpeedMs = Math.hypot(state.vx, state.vz);
   const groundSpeedKmh = groundSpeedMs * 3.6;

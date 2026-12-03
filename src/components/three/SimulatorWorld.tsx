@@ -1,10 +1,22 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import type { EnvironmentPreset, MissionConfig, WeatherCondition } from '../../types/uav';
+import type {
+  CityModelPreset,
+  EnvironmentPreset,
+  MissionConfig,
+  ParkedCarModelPreset,
+  WeatherCondition,
+} from '../../types/uav';
 import { groundHeightAt, LANDING_PAD_POS, type ObstacleBox } from '../../sim/physics';
 import type { ExplosionEvent, SimTarget } from '../../sim/targets';
+import { CustomCityGlbLayer } from './CustomCityGlbLayer';
+import {
+  sampleCustomCityGroundY,
+  type CustomCitySpatialData,
+} from './customCitySpatial';
 import { ExplosionEffect } from './ExplosionEffect';
+import { evictInactiveBlobTemplates } from './glbLoaderUtils';
 import { RealisticCityBuilding } from './RealisticCityBuilding';
 import { RealisticCityCar } from './RealisticCityCar';
 import { TargetTankModel } from './TargetTankModel';
@@ -28,8 +40,16 @@ interface SimulatorWorldProps {
   explosions?: ExplosionEvent[];
   customTankGlbUrl?: string | null;
   customVehicleGlbUrl?: string | null;
+  parkedCarModel?: ParkedCarModelPreset;
+  customParkedCarGlbUrl?: string | null;
+  cityModel?: CityModelPreset;
+  customCityGlbUrl?: string | null;
+  customCitySpatial?: CustomCitySpatialData | null;
   onTankModelStatusChange?: (status: 'loading' | 'ready' | 'error') => void;
   onVehicleModelStatusChange?: (status: 'loading' | 'ready' | 'error') => void;
+  onParkedCarModelStatusChange?: (status: 'loading' | 'ready' | 'error') => void;
+  onCityModelStatusChange?: (status: 'loading' | 'ready' | 'error') => void;
+  onCustomCitySpatialReady?: (spatial: CustomCitySpatialData | null) => void;
 }
 
 const STREETLIGHT_POSITIONS: [number, number][] = [
@@ -135,14 +155,31 @@ export function SimulatorWorld({
   explosions = [],
   customTankGlbUrl = null,
   customVehicleGlbUrl = null,
+  parkedCarModel = 'procedural',
+  customParkedCarGlbUrl = null,
+  cityModel = 'modern-metropolis',
+  customCityGlbUrl = null,
+  customCitySpatial = null,
   onTankModelStatusChange,
   onVehicleModelStatusChange,
+  onParkedCarModelStatusChange,
+  onCityModelStatusChange,
+  onCustomCitySpatialReady,
 }: SimulatorWorldProps) {
   const { gl } = useThree();
   const windParticleRef = useRef<THREE.Points>(null);
   const carRefs = useRef<(THREE.Group | null)[]>([]);
   const cloudsRef = useRef<THREE.Group>(null);
   const simClockRef = useRef(0);
+
+  const isCity = environment === 'urban-inspection';
+  const isCustomCityGlb = isCity && cityModel === 'custom-glb' && Boolean(customCityGlbUrl);
+  const isNightCity = isCity && cityModel === 'night-cyber';
+  const isTacticalCity = isCity && cityModel === 'tactical-outpost';
+
+  useEffect(() => {
+    evictInactiveBlobTemplates([customParkedCarGlbUrl, customCityGlbUrl]);
+  }, [customParkedCarGlbUrl, customCityGlbUrl]);
 
   const groundTex = useMemo(() => createGroundGridTexture(gl), [gl]);
   const cityGroundTex = useMemo(() => createCityMapGroundTexture(gl), [gl]);
@@ -161,12 +198,20 @@ export function SimulatorWorld({
     []
   );
 
-  // Update sky shader colors smoothly when weather changes
+  // Update sky shader colors smoothly when weather or city atmosphere changes
   useEffect(() => {
-    if (weather === 'fog') {
+    if (isNightCity) {
+      skyUniforms.topColor.value.set('#020617');
+      skyUniforms.horizonColor.value.set('#0f172a');
+      skyUniforms.sunColor.value.set('#38bdf8');
+    } else if (weather === 'fog') {
       skyUniforms.topColor.value.set('#94a3b8');
       skyUniforms.horizonColor.value.set('#cbd5e1');
       skyUniforms.sunColor.value.set('#e2e8f0');
+    } else if (isTacticalCity) {
+      skyUniforms.topColor.value.set('#0369a1');
+      skyUniforms.horizonColor.value.set('#e7e5e4');
+      skyUniforms.sunColor.value.set('#fef3c7');
     } else if (weather === 'windy') {
       skyUniforms.topColor.value.set('#0369a1');
       skyUniforms.horizonColor.value.set('#dbeafe');
@@ -176,7 +221,7 @@ export function SimulatorWorld({
       skyUniforms.horizonColor.value.set('#e0f2fe');
       skyUniforms.sunColor.value.set('#fff7ed');
     }
-  }, [weather, skyUniforms]);
+  }, [weather, isNightCity, isTacticalCity, skyUniforms]);
 
   useEffect(() => {
     return () => {
@@ -228,8 +273,6 @@ export function SimulatorWorld({
     };
   }, [windGeo]);
 
-  const isCity = environment === 'urban-inspection';
-
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.05);
     simClockRef.current += dt;
@@ -239,8 +282,8 @@ export function SimulatorWorld({
       cloudsRef.current.position.x = Math.sin(simClockRef.current * 0.04) * 14;
     }
 
-    // Animate 3D city traffic along outer avenues (wheels rotate inside RealisticCityCar)
-    if (isCity) {
+    // Animate 3D city traffic along outer avenues (hidden when custom city GLB replaces the map)
+    if (isCity && !isCustomCityGlb) {
       for (let i = 0; i < CITY_CARS.length; i++) {
         const ref = carRefs.current[i];
         if (!ref) continue;
@@ -275,12 +318,44 @@ export function SimulatorWorld({
     }
   });
 
-  const fogColor =
-    weather === 'fog' ? '#cbd5e1' : weather === 'windy' ? '#dbeafe' : '#e0f2fe';
+  const fogColor = isNightCity
+    ? '#0f172a'
+    : weather === 'fog'
+    ? '#cbd5e1'
+    : isTacticalCity
+    ? '#e7e5e4'
+    : weather === 'windy'
+    ? '#dbeafe'
+    : '#e0f2fe';
   const fogNear = weather === 'fog' ? 20 : 68;
   const fogFar = weather === 'fog' ? 85 : 210;
   const terrainColor =
-    environment === 'mountain-valley' ? 0xdbeafe : isCity ? 0xcbd5e1 : 0xf1f5f9;
+    environment === 'mountain-valley'
+      ? 0xdbeafe
+      : isNightCity
+      ? 0x1e293b
+      : isTacticalCity
+      ? 0xd6d3d1
+      : isCity
+      ? 0xcbd5e1
+      : 0xf1f5f9;
+  const activeParkedCarGlb =
+    parkedCarModel === 'custom-glb' && customParkedCarGlbUrl ? customParkedCarGlbUrl : null;
+  const activePadPos =
+    isCustomCityGlb && customCitySpatial
+      ? customCitySpatial.padPos
+      : { ...LANDING_PAD_POS, y: 0 };
+  const activeParkedCars =
+    isCustomCityGlb && customCitySpatial
+      ? customCitySpatial.parkedSpots.map((spot, idx) => ({
+          x: spot.x,
+          y: spot.y,
+          z: spot.z,
+          rotY: spot.rotY,
+          color: PARKED_CARS[idx % PARKED_CARS.length].color,
+          variant: PARKED_CARS[idx % PARKED_CARS.length].variant,
+        }))
+      : PARKED_CARS.map((c) => ({ ...c, y: 0 }));
 
   return (
     <>
@@ -319,31 +394,47 @@ export function SimulatorWorld({
         ))}
       </group>
 
-      {/* Outer Ground Terrain */}
-      <mesh geometry={terrainGeo} receiveShadow>
-        <meshStandardMaterial
-          map={groundTex}
-          color={terrainColor}
-          roughness={0.88}
-          metalness={0.04}
-        />
-      </mesh>
+      {/* Outer Ground Terrain (completely removed when uploaded custom city GLB supplies ground) */}
+      {(!isCustomCityGlb || (customCitySpatial && !customCitySpatial.hasGroundMesh)) && (
+        <mesh
+          geometry={terrainGeo}
+          position={[0, isCustomCityGlb ? -0.04 : 0, 0]}
+          receiveShadow
+        >
+          <meshStandardMaterial
+            map={isCustomCityGlb ? null : groundTex}
+            color={terrainColor}
+            roughness={0.88}
+            metalness={0.04}
+          />
+        </mesh>
+      )}
 
-      {/* City Street & Block Map Surface (160m x 160m) */}
-      {isCity && (
+      {/* City Street & Block Map Surface (160m x 160m) — procedural when not using custom city GLB */}
+      {isCity && !isCustomCityGlb && (
         <mesh position={[0, 0.015, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
           <planeGeometry args={[160, 160]} />
           <meshStandardMaterial
             map={cityGroundTex}
-            color={0xffffff}
+            color={isNightCity ? 0x64748b : isTacticalCity ? 0xe7e5e4 : 0xffffff}
             roughness={0.84}
             metalness={0.04}
           />
         </mesh>
       )}
 
+      {/* Custom Uploaded 3D City Environment (.glb) */}
+      {isCustomCityGlb && customCityGlbUrl && (
+        <CustomCityGlbLayer
+          url={customCityGlbUrl}
+          onStatusChange={onCityModelStatusChange}
+          onSpatialReady={onCustomCitySpatialReady}
+        />
+      )}
+
       {/* 3D Raised Concrete Sidewalk Curbs along Main Central Boulevard */}
       {isCity &&
+        !isCustomCityGlb &&
         [
           [-5.1, -21.5, 1.2, 22],
           [5.1, -21.5, 1.2, 22],
@@ -354,17 +445,21 @@ export function SimulatorWorld({
         ].map(([cx, cz, cw, cd], idx) => (
           <mesh key={`curb-${idx}`} position={[cx, 0.075, cz]} receiveShadow>
             <boxGeometry args={[cw, 0.12, cd]} />
-            <meshStandardMaterial color={0xcbd5e1} roughness={0.75} metalness={0.05} />
+            <meshStandardMaterial
+              color={isNightCity ? 0x334155 : isTacticalCity ? 0xa8a29e : 0xcbd5e1}
+              roughness={0.75}
+              metalness={0.05}
+            />
           </mesh>
         ))}
 
-      {/* Landing Pad 'H' raised +0.05m with negative polygonOffset */}
+      {/* Landing Pad 'H' flush on active map surface */}
       <mesh
-        position={[LANDING_PAD_POS.x, 0.05, LANDING_PAD_POS.z]}
+        position={[activePadPos.x, activePadPos.y + 0.045, activePadPos.z]}
         rotation={[-Math.PI / 2, 0, 0]}
         receiveShadow
       >
-        <circleGeometry args={[LANDING_PAD_POS.radius, 36]} />
+        <circleGeometry args={[activePadPos.radius, 36]} />
         <meshStandardMaterial
           map={padTex}
           color={0xffffff}
@@ -378,10 +473,13 @@ export function SimulatorWorld({
 
       {/* Helipad Perimeter Navigation Beacons */}
       {HELIPAD_BEACON_ANGLES.map((ang, idx) => {
-        const bx = LANDING_PAD_POS.x + Math.cos(ang) * (LANDING_PAD_POS.radius + 0.35);
-        const bz = LANDING_PAD_POS.z + Math.sin(ang) * (LANDING_PAD_POS.radius + 0.35);
+        const bx = activePadPos.x + Math.cos(ang) * (activePadPos.radius + 0.35);
+        const bz = activePadPos.z + Math.sin(ang) * (activePadPos.radius + 0.35);
         return (
-          <group key={`pad-beacon-${idx}`} position={[bx, 0.05, bz]}>
+          <group
+            key={`pad-beacon-${idx}`}
+            position={[bx, activePadPos.y + 0.045, bz]}
+          >
             <mesh position={[0, 0.08, 0]}>
               <cylinderGeometry args={[0.1, 0.14, 0.16, 10]} />
               <meshStandardMaterial color={0x334155} roughness={0.4} metalness={0.7} />
@@ -400,7 +498,8 @@ export function SimulatorWorld({
 
       {/* Stepped 3D Horizon City Skyline vs Mountain Ridges */}
       {isCity
-        ? [
+        ? !isCustomCityGlb &&
+          [
             [-75, -82, 16, 36, 14],
             [-32, -88, 18, 44, 14],
             [28, -88, 18, 40, 14],
@@ -416,19 +515,25 @@ export function SimulatorWorld({
               <mesh position={[0, (h * 0.78) / 2, 0]}>
                 <boxGeometry args={[w, h * 0.78, d]} />
                 <meshStandardMaterial
-                  map={idx % 2 === 0 ? glassTex : slateTex}
-                  color={0xcbd5e1}
-                  roughness={0.45}
-                  metalness={0.45}
+                  map={isTacticalCity ? null : idx % 2 === 0 ? glassTex : slateTex}
+                  color={isTacticalCity ? 0xa8a29e : isNightCity ? 0x1e293b : 0xcbd5e1}
+                  emissive={isNightCity ? 0x0ea5e9 : 0x000000}
+                  emissiveMap={isNightCity ? (idx % 2 === 0 ? glassTex : slateTex) : null}
+                  emissiveIntensity={isNightCity ? 0.55 : 0}
+                  roughness={isTacticalCity ? 0.85 : 0.45}
+                  metalness={isTacticalCity ? 0.1 : 0.45}
                 />
               </mesh>
               <mesh position={[0, h * 0.78 + (h * 0.22) / 2, 0]}>
                 <boxGeometry args={[w * 0.76, h * 0.22, d * 0.76]} />
                 <meshStandardMaterial
-                  map={idx % 2 === 0 ? glassTex : slateTex}
-                  color={0xe2e8f0}
-                  roughness={0.4}
-                  metalness={0.5}
+                  map={isTacticalCity ? null : idx % 2 === 0 ? glassTex : slateTex}
+                  color={isTacticalCity ? 0x78716c : isNightCity ? 0x0f172a : 0xe2e8f0}
+                  emissive={isNightCity ? 0x38bdf8 : 0x000000}
+                  emissiveMap={isNightCity ? (idx % 2 === 0 ? glassTex : slateTex) : null}
+                  emissiveIntensity={isNightCity ? 0.55 : 0}
+                  roughness={isTacticalCity ? 0.85 : 0.4}
+                  metalness={isTacticalCity ? 0.1 : 0.5}
                 />
               </mesh>
               <mesh position={[0, h + 1.5, 0]}>
@@ -450,8 +555,9 @@ export function SimulatorWorld({
             </mesh>
           ))}
 
-      {/* Realistic 3D Cruising City Vehicles along Avenues */}
+      {/* Realistic 3D Cruising City Vehicles along Avenues (procedural city only) */}
       {isCity &&
+        !isCustomCityGlb &&
         CITY_CARS.map((car, idx) => (
           <group
             key={`car-${idx}`}
@@ -463,16 +569,35 @@ export function SimulatorWorld({
           </group>
         ))}
 
-      {/* Realistic 3D Parked Cars along Curb Bays */}
+      {/* Realistic 3D Parked Cars placed on open bays of active map (Preset or Custom .glb) */}
       {isCity &&
-        PARKED_CARS.map((car, idx) => (
-          <group key={`parked-${idx}`} position={[car.x, 0.015, car.z]} rotation={[0, car.rotY, 0]}>
-            <RealisticCityCar color={car.color} variant={car.variant} speed={0} />
-          </group>
-        ))}
+        activeParkedCars.map((car, idx) => {
+          const resolvedVariant =
+            parkedCarModel === 'sedan'
+              ? 'sedan'
+              : parkedCarModel === 'suv'
+              ? 'suv'
+              : car.variant;
+          return (
+            <group
+              key={`parked-${idx}`}
+              position={[car.x, car.y + 0.015, car.z]}
+              rotation={[0, car.rotY, 0]}
+            >
+              <RealisticCityCar
+                color={car.color}
+                variant={resolvedVariant}
+                speed={0}
+                customCarGlbUrl={activeParkedCarGlb}
+                onCarModelStatusChange={idx === 0 ? onParkedCarModelStatusChange : undefined}
+              />
+            </group>
+          );
+        })}
 
-      {/* 3D Intersection Traffic Light Gantries */}
+      {/* 3D Intersection Traffic Light Gantries (procedural city only) */}
       {isCity &&
+        !isCustomCityGlb &&
         TRAFFIC_SIGNAL_POSITIONS.map(([tx, tz, rotY], idx) => (
           <group key={`sig-${idx}`} position={[tx, 0, tz]} rotation={[0, rotY, 0]}>
             <mesh position={[0, 2.7, 0]} castShadow>
@@ -503,8 +628,9 @@ export function SimulatorWorld({
           </group>
         ))}
 
-      {/* City Streetlights along main avenues */}
+      {/* City Streetlights along main avenues (procedural city only) */}
       {isCity &&
+        !isCustomCityGlb &&
         STREETLIGHT_POSITIONS.map(([sx, sz], idx) => (
           <group key={`lamp-${idx}`} position={[sx, 0, sz]}>
             <mesh position={[0, 2.2, 0]} castShadow>
@@ -522,8 +648,9 @@ export function SimulatorWorld({
           </group>
         ))}
 
-      {/* Obstacles (3D Multi-Cluster Trees, Towers, Rocks, Architectural Buildings) */}
-      {obstacles.map((obs, idx) => {
+      {/* Obstacles (Hidden visually when Custom City GLB provides its own 3D geometry) */}
+      {!isCustomCityGlb &&
+        obstacles.map((obs, idx) => {
         const baseY = groundHeightAt(obs.x, obs.z, environment);
         if (obs.kind === 'tree') {
           const r = obs.width * 0.48;
@@ -608,6 +735,7 @@ export function SimulatorWorld({
             depth={obs.depth}
             facadeTex={facadeTex}
             styleIndex={idx}
+            cityStyle={cityModel}
           />
         );
       })}
@@ -615,8 +743,13 @@ export function SimulatorWorld({
       {/* Mission Waypoint Rings */}
       {mission?.waypoints.map((wp) => {
         const done = completedWaypoints.includes(wp.id);
+        const minSurfaceY =
+          isCustomCityGlb && customCitySpatial
+            ? sampleCustomCityGroundY(customCitySpatial, wp.x, wp.z) + 2.5
+            : 0;
+        const wpY = Math.max(wp.y, minSurfaceY);
         return (
-          <group key={wp.id} position={[wp.x, wp.y, wp.z]}>
+          <group key={wp.id} position={[wp.x, wpY, wp.z]}>
             <mesh>
               <torusGeometry args={[wp.radius * 0.65, 0.14, 12, 32]} />
               <meshStandardMaterial

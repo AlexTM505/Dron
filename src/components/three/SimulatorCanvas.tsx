@@ -11,9 +11,15 @@ import type {
 import {
   getEnvironmentObstacles,
   groundHeightAt,
+  LANDING_PAD_POS,
   normalizeGamepadInput,
   stepDronePhysics,
 } from '../../sim/physics';
+import {
+  adaptTargetsToCustomCity,
+  sampleCustomCityGroundY,
+  type CustomCitySpatialData,
+} from './customCitySpatial';
 import {
   checkTargetStrike,
   computeChaseInput,
@@ -52,6 +58,9 @@ interface SimulatorCanvasProps {
   onDroneModelStatusChange?: (status: 'loading' | 'ready' | 'error') => void;
   onTankModelStatusChange?: (status: 'loading' | 'ready' | 'error') => void;
   onVehicleModelStatusChange?: (status: 'loading' | 'ready' | 'error') => void;
+  onParkedCarModelStatusChange?: (status: 'loading' | 'ready' | 'error') => void;
+  onCityModelStatusChange?: (status: 'loading' | 'ready' | 'error') => void;
+  onCustomCitySpatialChange?: (spatial: CustomCitySpatialData | null) => void;
 }
 
 const _camTargetPos = new THREE.Vector3();
@@ -76,6 +85,9 @@ interface FlightRigProps {
   onDroneModelStatusChange?: (status: 'loading' | 'ready' | 'error') => void;
   onTankModelStatusChange?: (status: 'loading' | 'ready' | 'error') => void;
   onVehicleModelStatusChange?: (status: 'loading' | 'ready' | 'error') => void;
+  onParkedCarModelStatusChange?: (status: 'loading' | 'ready' | 'error') => void;
+  onCityModelStatusChange?: (status: 'loading' | 'ready' | 'error') => void;
+  onCustomCitySpatialChange?: (spatial: CustomCitySpatialData | null) => void;
   initialState: DroneState;
 }
 
@@ -97,6 +109,9 @@ function FlightRig({
   onDroneModelStatusChange,
   onTankModelStatusChange,
   onVehicleModelStatusChange,
+  onParkedCarModelStatusChange,
+  onCityModelStatusChange,
+  onCustomCitySpatialChange,
   initialState,
 }: FlightRigProps) {
   const { gl, scene, camera, size, advance } = useThree();
@@ -135,6 +150,9 @@ function FlightRig({
     };
   }, [shadowTex]);
 
+  const [customCitySpatial, setCustomCitySpatial] = useState<CustomCitySpatialData | null>(null);
+  const customCitySpatialRef = useRef<CustomCitySpatialData | null>(null);
+
   // Store latest props/callbacks in refs to avoid tearing down Canvas
   const propsRef = useRef({
     paused,
@@ -148,6 +166,7 @@ function FlightRig({
     onTargetGameUpdate,
     onMissionComplete,
     onCrash,
+    onCustomCitySpatialChange,
   });
   propsRef.current = {
     paused,
@@ -161,11 +180,72 @@ function FlightRig({
     onTargetGameUpdate,
     onMissionComplete,
     onCrash,
+    onCustomCitySpatialChange,
   };
 
+  const usingCustomCityGlb =
+    settings.environment === 'urban-inspection' &&
+    settings.cityModel === 'custom-glb' &&
+    Boolean(settings.customCityGlbUrl);
+
+  useEffect(() => {
+    if (!usingCustomCityGlb) {
+      customCitySpatialRef.current = null;
+      setCustomCitySpatial(null);
+      propsRef.current.onCustomCitySpatialChange?.(null);
+    }
+  }, [usingCustomCityGlb]);
+
+  const handleCustomCitySpatialReady = useMemo(
+    () => (spatial: CustomCitySpatialData | null) => {
+      customCitySpatialRef.current = spatial;
+      setCustomCitySpatial(spatial);
+      propsRef.current.onCustomCitySpatialChange?.(spatial);
+
+      if (spatial) {
+        stateRef.current = {
+          ...initialState,
+          x: spatial.padPos.x,
+          y: spatial.padPos.y + 0.42,
+          z: spatial.padPos.z,
+          landed: true,
+          completedWaypoints: [],
+        };
+        missionNotifiedRef.current = false;
+        crashNotifiedRef.current = false;
+        lastWpCountRef.current = 0;
+        setCompletedWps([]);
+        setDroneDetonated(false);
+        propsRef.current.onTelemetryUpdate(stateRef.current);
+
+        if (propsRef.current.settings.gameMode === 'target-hunt') {
+          const baseGame = createInitialTargetGameState(
+            propsRef.current.settings.environment,
+            1
+          );
+          const adaptedTargets = adaptTargetsToCustomCity(baseGame.targets, spatial);
+          const nextGame: TargetGameState = {
+            ...baseGame,
+            targets: adaptedTargets,
+            lockedTargetId: adaptedTargets[0]?.id ?? null,
+          };
+          targetGameRef.current = nextGame;
+          setRenderTargets(nextGame.targets);
+          setExplosions([]);
+          setActiveLockedId(nextGame.lockedTargetId);
+          propsRef.current.onTargetGameUpdate?.(nextGame);
+        }
+      }
+    },
+    [initialState]
+  );
+
   const obstacles = useMemo(
-    () => getEnvironmentObstacles(settings.environment),
-    [settings.environment]
+    () =>
+      usingCustomCityGlb
+        ? customCitySpatial?.obstacles ?? []
+        : getEnvironmentObstacles(settings.environment),
+    [settings.environment, usingCustomCityGlb, customCitySpatial]
   );
   const obstaclesRef = useRef(obstacles);
   obstaclesRef.current = obstacles;
@@ -174,10 +254,14 @@ function FlightRig({
   useEffect(() => {
     const isNextWave = waveToken !== prevWaveTokenRef.current;
     prevWaveTokenRef.current = waveToken;
+    const activeSpatial = usingCustomCityGlb ? customCitySpatialRef.current : null;
+    const pad = activeSpatial ? activeSpatial.padPos : { ...LANDING_PAD_POS, y: 0 };
 
     stateRef.current = {
       ...initialState,
-      y: isNextWave ? 3.8 : initialState.y,
+      x: pad.x,
+      y: isNextWave ? pad.y + 3.8 : pad.y + 0.42,
+      z: pad.z,
       landed: !isNextWave,
       completedWaypoints: [],
     };
@@ -191,12 +275,20 @@ function FlightRig({
       const nextWaveNum = isNextWave ? targetGameRef.current.wave + 1 : 1;
       const carryScore = isNextWave ? targetGameRef.current.score : 0;
       const carryDrones = isNextWave ? targetGameRef.current.dronesUsed + 1 : 1;
-      const nextGame = createInitialTargetGameState(
+      const baseGame = createInitialTargetGameState(
         settings.environment,
         nextWaveNum,
         carryScore,
         carryDrones
       );
+      const adaptedTargets = activeSpatial
+        ? adaptTargetsToCustomCity(baseGame.targets, activeSpatial)
+        : baseGame.targets;
+      const nextGame: TargetGameState = {
+        ...baseGame,
+        targets: adaptedTargets,
+        lockedTargetId: adaptedTargets[0]?.id ?? null,
+      };
       targetGameRef.current = nextGame;
       setRenderTargets(nextGame.targets);
       setExplosions([]);
@@ -214,7 +306,9 @@ function FlightRig({
     waveToken,
     mission?.id,
     settings.environment,
+    settings.cityModel,
     settings.gameMode,
+    usingCustomCityGlb,
     initialState,
   ]);
 
@@ -248,6 +342,11 @@ function FlightRig({
     settings.customTankGlbUrl,
     settings.vehicleModel,
     settings.customVehicleGlbUrl,
+    settings.parkedCarModel,
+    settings.customParkedCarGlbUrl,
+    settings.cityModel,
+    settings.customCityGlbUrl,
+    customCitySpatial,
     settings.gameMode,
     renderTargets,
     explosions,
@@ -329,6 +428,17 @@ function FlightRig({
     const substeps = rawDt > 0.05 ? Math.ceil(rawDt / 0.05) : 1;
     const dt = rawDt / substeps;
     const inTargetHunt = simSettings.gameMode === 'target-hunt';
+    const activeSpatial =
+      simSettings.environment === 'urban-inspection' &&
+      simSettings.cityModel === 'custom-glb' &&
+      simSettings.customCityGlbUrl
+        ? customCitySpatialRef.current
+        : null;
+    const customGroundSampler =
+      activeSpatial && activeSpatial.hasGroundMesh
+        ? (x: number, z: number) => sampleCustomCityGroundY(activeSpatial, x, z)
+        : undefined;
+    const activePadPos = activeSpatial ? activeSpatial.padPos : LANDING_PAD_POS;
 
     if (!isPaused) {
       for (let stepIdx = 0; stepIdx < substeps; stepIdx++) {
@@ -337,7 +447,14 @@ function FlightRig({
 
         // 1. Advance moving armored targets (60fps direct transform updates)
         if (inTargetHunt) {
-          game.targets = stepTargets(game.targets, simSettings.environment, dt);
+          game.targets = stepTargets(
+            game.targets,
+            simSettings.environment,
+            dt,
+            customGroundSampler,
+            obstaclesRef.current,
+            activeSpatial?.isPositionBlockedByMesh
+          );
           for (let i = 0; i < game.targets.length; i++) {
             const tGroup = targetGroupRefs.current[i];
             const t = game.targets[i];
@@ -363,10 +480,14 @@ function FlightRig({
         if (inTargetHunt && game.respawnTimerSec > 0) {
           game.respawnTimerSec = Math.max(0, game.respawnTimerSec - dt);
           if (game.respawnTimerSec === 0 && !game.waveCleared) {
+            const padGround = customGroundSampler
+              ? customGroundSampler(activePadPos.x, activePadPos.z)
+              : 0;
             stateRef.current = {
               ...initialState,
-              y: 3.8,
-              z: 2,
+              x: activePadPos.x,
+              y: padGround + 3.8,
+              z: activePadPos.z + 2,
               landed: false,
               completedWaypoints: [],
             };
@@ -428,7 +549,8 @@ function FlightRig({
               stateRef.current,
               activeTarget,
               obstaclesRef.current,
-              simSettings.environment
+              simSettings.environment,
+              customGroundSampler
             );
             pitchInput = chase.pitchInput;
             rollInput = chase.rollInput;
@@ -454,7 +576,10 @@ function FlightRig({
             effectiveSettings,
             obstaclesRef.current,
             activeMission,
-            dt
+            dt,
+            customGroundSampler,
+            activePadPos,
+            activeSpatial?.checkDroneMeshSweep
           );
 
           // 4. Target Strike & Explosion Check in Target Hunt Mode
@@ -538,7 +663,9 @@ function FlightRig({
     }
 
     // Ground-projected dynamic soft shadow disc (stays grounded as drone climbs)
-    const terrainY = groundHeightAt(st.x, st.z, simSettings.environment);
+    const terrainY = customGroundSampler
+      ? customGroundSampler(st.x, st.z)
+      : groundHeightAt(st.x, st.z, simSettings.environment);
     const agl = Math.max(0, st.y - terrainY - 0.42);
     if (shadowDiscRef.current && shadowMatRef.current) {
       shadowDiscRef.current.position.set(st.x, terrainY + 0.058, st.z);
@@ -590,13 +717,22 @@ function FlightRig({
     }
   });
 
+  const isNightCity =
+    settings.environment === 'urban-inspection' && settings.cityModel === 'night-cyber';
+
   return (
     <>
-      <hemisphereLight args={[0xe0f2fe, 0x64748b, 0.85]} />
+      <hemisphereLight
+        args={[
+          isNightCity ? 0x38bdf8 : 0xe0f2fe,
+          isNightCity ? 0x0f172a : 0x64748b,
+          isNightCity ? 0.48 : 0.85,
+        ]}
+      />
       <directionalLight
         position={[45, 65, 32]}
-        intensity={1.85}
-        color={0xfff7ed}
+        intensity={isNightCity ? 0.92 : 1.85}
+        color={isNightCity ? 0xbae6fd : 0xfff7ed}
         castShadow={!isSoftwareGl}
         shadow-mapSize-width={1024}
         shadow-mapSize-height={1024}
@@ -606,7 +742,11 @@ function FlightRig({
         shadow-camera-bottom={-45}
         shadow-bias={-0.0005}
       />
-      <directionalLight position={[-35, 25, -40]} intensity={0.55} color={0xbae6fd} />
+      <directionalLight
+        position={[-35, 25, -40]}
+        intensity={isNightCity ? 0.35 : 0.55}
+        color={0xbae6fd}
+      />
 
       <SimulatorWorld
         environment={settings.environment}
@@ -629,8 +769,24 @@ function FlightRig({
             ? settings.customVehicleGlbUrl
             : null
         }
+        parkedCarModel={settings.parkedCarModel ?? 'procedural'}
+        customParkedCarGlbUrl={
+          settings.parkedCarModel === 'custom-glb' && settings.customParkedCarGlbUrl
+            ? settings.customParkedCarGlbUrl
+            : null
+        }
+        cityModel={settings.cityModel ?? 'modern-metropolis'}
+        customCityGlbUrl={
+          settings.cityModel === 'custom-glb' && settings.customCityGlbUrl
+            ? settings.customCityGlbUrl
+            : null
+        }
+        customCitySpatial={usingCustomCityGlb ? customCitySpatial : null}
         onTankModelStatusChange={onTankModelStatusChange}
         onVehicleModelStatusChange={onVehicleModelStatusChange}
+        onParkedCarModelStatusChange={onParkedCarModelStatusChange}
+        onCityModelStatusChange={onCityModelStatusChange}
+        onCustomCitySpatialReady={handleCustomCitySpatialReady}
       />
 
       {/* Ground-projected dynamic soft shadow */}

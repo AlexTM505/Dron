@@ -313,11 +313,78 @@ export function createInitialTargetGameState(
   };
 }
 
+export type CustomPointBlockedFn = (
+  x: number,
+  y: number,
+  z: number,
+  radius: number
+) => boolean;
+
+export function isPointBlockedByObstacles(
+  x: number,
+  y: number,
+  z: number,
+  radius: number,
+  obstacles: ObstacleBox[],
+  env: EnvironmentPreset,
+  groundSampler?: (x: number, z: number) => number
+): boolean {
+  for (const obs of obstacles) {
+    const baseY =
+      obs.y !== 0
+        ? obs.y
+        : groundSampler
+        ? groundSampler(obs.x, obs.z)
+        : groundHeightAt(obs.x, obs.z, env);
+    const topY = baseY + obs.height;
+    // Ignore overhead bridges high above target hull (> 2.6m clearance)
+    if (baseY > y + 2.6 || topY < y + 0.1) continue;
+    const hw = obs.width * 0.5 + radius;
+    const hd = obs.depth * 0.5 + radius;
+    if (x >= obs.x - hw && x <= obs.x + hw && z >= obs.z - hd && z <= obs.z + hd) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function isSegmentClearOfObstacles(
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+  obstacles: ObstacleBox[],
+  clearanceM = 2.0
+): boolean {
+  if (obstacles.length === 0) return true;
+  const dist = Math.hypot(bx - ax, bz - az);
+  const steps = Math.max(2, Math.ceil(dist / 1.25));
+  for (let i = 0; i <= steps; i++) {
+    const u = i / steps;
+    const px = ax + (bx - ax) * u;
+    const pz = az + (bz - az) * u;
+    for (const obs of obstacles) {
+      const hw = obs.width * 0.5 + clearanceM;
+      const hd = obs.depth * 0.5 + clearanceM;
+      if (px >= obs.x - hw && px <= obs.x + hw && pz >= obs.z - hd && pz <= obs.z + hd) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 export function stepTargets(
   targets: SimTarget[],
   env: EnvironmentPreset,
-  dt: number
+  dt: number,
+  groundSampler?: (x: number, z: number) => number,
+  obstacles: ObstacleBox[] = [],
+  customBlockedChecker?: CustomPointBlockedFn
 ): SimTarget[] {
+  const sampleGround = (x: number, z: number) =>
+    groundSampler ? groundSampler(x, z) : groundHeightAt(x, z, env);
+
   return targets.map((t) => {
     if (t.destroyed || t.route.length === 0) {
       return { ...t, vx: 0, vz: 0 };
@@ -339,20 +406,67 @@ export function stepTargets(
       };
     }
 
-    const step = Math.min(dist, t.speed * dt);
-    const nx = t.x + (dx / dist) * step;
-    const nz = t.z + (dz / dist) * step;
-    const ny = groundHeightAt(nx, nz, env);
-    const targetYaw = Math.atan2(dx, dz);
+    const radius = t.kind === 'tank' ? 1.85 : 1.55;
+    const isBlocked = (cx: number, cy: number, cz: number): boolean =>
+      (obstacles.length > 0 &&
+        isPointBlockedByObstacles(cx, cy, cz, radius, obstacles, env, groundSampler)) ||
+      Boolean(customBlockedChecker?.(cx, cy, cz, radius));
 
+    const step = Math.min(dist, t.speed * dt);
+    const dirX = dx / dist;
+    const dirZ = dz / dist;
+    const nx = t.x + dirX * step;
+    const nz = t.z + dirZ * step;
+    const ny = sampleGround(nx, nz);
+
+    if (!isBlocked(nx, ny, nz)) {
+      return {
+        ...t,
+        x: nx,
+        y: ny,
+        z: nz,
+        vx: dirX * t.speed,
+        vz: dirZ * t.speed,
+        yaw: Math.atan2(dirX, dirZ),
+      };
+    }
+
+    // Try axis-aligned or perpendicular slide along building facade so target never enters wall
+    const candidates: Array<{ cx: number; cz: number }> = [
+      { cx: nx, cz: t.z },
+      { cx: t.x, cz: nz },
+      { cx: t.x - dirZ * step, cz: t.z + dirX * step },
+      { cx: t.x + dirZ * step, cz: t.z - dirX * step },
+    ];
+
+    for (const cand of candidates) {
+      const moveLen = Math.hypot(cand.cx - t.x, cand.cz - t.z);
+      if (moveLen < 0.005) continue;
+      const cy = sampleGround(cand.cx, cand.cz);
+      if (!isBlocked(cand.cx, cy, cand.cz)) {
+        const vx = ((cand.cx - t.x) / moveLen) * t.speed;
+        const vz = ((cand.cz - t.z) / moveLen) * t.speed;
+        return {
+          ...t,
+          x: cand.cx,
+          y: cy,
+          z: cand.cz,
+          vx,
+          vz,
+          yaw: Math.atan2(cand.cx - t.x, cand.cz - t.z),
+        };
+      }
+    }
+
+    // Cornered against building: advance toward next waypoint instead of driving into the wall
+    const nextIdx = (t.routeIndex + 1) % t.route.length;
+    const nextWp = t.route[nextIdx];
     return {
       ...t,
-      x: nx,
-      y: ny,
-      z: nz,
-      vx: (dx / dist) * t.speed,
-      vz: (dz / dist) * t.speed,
-      yaw: targetYaw,
+      routeIndex: nextIdx,
+      vx: 0,
+      vz: 0,
+      yaw: Math.atan2(nextWp.x - t.x, nextWp.z - t.z),
     };
   });
 }
@@ -398,56 +512,64 @@ export function computeChaseInput(
   drone: Pick<DroneState, 'x' | 'y' | 'z' | 'yaw'>,
   target: SimTarget,
   obstacles: ObstacleBox[] = [],
-  env: EnvironmentPreset = 'urban-inspection'
+  env: EnvironmentPreset = 'urban-inspection',
+  groundSampler?: (x: number, z: number) => number
 ): SimControlInput {
   const distHoriz = Math.hypot(target.x - drone.x, target.z - drone.z);
   const leadSec = Math.min(0.6, distHoriz / 26);
-  let aimX = target.x + target.vx * leadSec;
-  let aimZ = target.z + target.vz * leadSec;
+  const aimX = target.x + target.vx * leadSec;
+  const aimZ = target.z + target.vz * leadSec;
   // Smooth proportional terminal dive: cruise ~3.2m high when far, ramp smoothly down to 0.95m hull center as distHoriz closes
   const heightOffset = Math.min(3.2, Math.max(0.95, 0.95 + (distHoriz - 6) * 0.25));
   let aimY = target.y + heightOffset;
 
-  // Obstacle-aware FPV city routing: climb cleanly over any building/tower blocking the flight corridor
+  // Obstacle-aware FPV city routing: sample flight corridor against exact building AABBs & climb cleanly above
   let climbBrake = false;
   if (obstacles.length > 0 && distHoriz > 3.5) {
     const segX = aimX - drone.x;
     const segZ = aimZ - drone.z;
-    const segLenSq = segX * segX + segZ * segZ || 1;
+    const segSamples = Math.max(8, Math.min(24, Math.ceil(distHoriz / 3.0)));
 
     let highestBlockingTopY = 0;
     let nearestBlockingDist = Infinity;
-    let blockingClearance = 0;
 
     for (const obs of obstacles) {
-      const obsBaseY = groundHeightAt(obs.x, obs.z, env);
+      const obsBaseY =
+        obs.y !== 0
+          ? obs.y
+          : groundSampler
+          ? groundSampler(obs.x, obs.z)
+          : groundHeightAt(obs.x, obs.z, env);
       const obsTopY = obsBaseY + obs.height + 2.8;
       if (drone.y >= obsTopY) continue;
 
-      const tProj = Math.max(
-        0,
-        Math.min(1, ((obs.x - drone.x) * segX + (obs.z - drone.z) * segZ) / segLenSq)
-      );
-      const cx = drone.x + segX * tProj;
-      const cz = drone.z + segZ * tProj;
-      const perpDist = Math.hypot(obs.x - cx, obs.z - cz);
-      const clearanceRadius = Math.max(obs.width, obs.depth) * 0.5 + 1.8;
+      const hw = obs.width * 0.5 + 2.0;
+      const hd = obs.depth * 0.5 + 2.0;
+      let hitsObs = false;
+      let hitDist = Infinity;
 
-      if (perpDist < clearanceRadius) {
-        const dObs = Math.hypot(obs.x - drone.x, obs.z - drone.z);
-        if (dObs < distHoriz + 2) {
-          highestBlockingTopY = Math.max(highestBlockingTopY, obsTopY);
-          if (dObs < nearestBlockingDist) {
-            nearestBlockingDist = dObs;
-            blockingClearance = clearanceRadius;
-          }
+      for (let s = 0; s <= segSamples; s++) {
+        const u = s / segSamples;
+        const sx = drone.x + segX * u;
+        const sz = drone.z + segZ * u;
+        if (sx >= obs.x - hw && sx <= obs.x + hw && sz >= obs.z - hd && sz <= obs.z + hd) {
+          hitsObs = true;
+          hitDist = Math.hypot(sx - drone.x, sz - drone.z);
+          break;
+        }
+      }
+
+      if (hitsObs) {
+        highestBlockingTopY = Math.max(highestBlockingTopY, obsTopY);
+        if (hitDist < nearestBlockingDist) {
+          nearestBlockingDist = hitDist;
         }
       }
     }
 
     if (highestBlockingTopY > 0) {
       aimY = Math.max(aimY, highestBlockingTopY + 1.4);
-      if (nearestBlockingDist < blockingClearance + 9.0 && drone.y < highestBlockingTopY - 0.8) {
+      if (nearestBlockingDist < 12.0 && drone.y < highestBlockingTopY - 0.8) {
         climbBrake = true;
       }
     }
@@ -471,7 +593,8 @@ export function computeChaseInput(
   const pitchInput = distHoriz > 0.8 ? alignFactor * liftoffFactor : 0.45;
 
   const dy = aimY - drone.y;
-  const throttleInput = Math.max(-1.0, Math.min(1, dy * 0.78));
+  const minDiveThrottle = distHoriz > 5.5 ? -0.42 : -0.85;
+  const throttleInput = Math.max(minDiveThrottle, Math.min(1, dy * 0.78));
 
   return {
     pitchInput,

@@ -1,38 +1,87 @@
-import { useEffect, useMemo, useRef } from 'react';
-import { useFrame } from '@react-three/fiber';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
+import {
+  cloneGlbForTargetInstance,
+  loadCachedGlbTemplate,
+} from './glbLoaderUtils';
+import { detectSoftwareWebGL } from './webglUtils';
 
 export interface RealisticCityCarProps {
   color?: number;
   variant?: 'sedan' | 'suv';
   speed?: number;
+  customCarGlbUrl?: string | null;
+  onCarModelStatusChange?: (status: 'loading' | 'ready' | 'error') => void;
 }
 
 export function RealisticCityCar({
   color = 0x0284c7,
   variant = 'sedan',
   speed = 0,
+  customCarGlbUrl = null,
+  onCarModelStatusChange,
 }: RealisticCityCarProps) {
+  const { gl, scene, camera, advance } = useThree();
   const wheelRefs = useRef<(THREE.Group | null)[]>([]);
+  const [customInstance, setCustomInstance] = useState<THREE.Group | null>(null);
+  const onStatusRef = useRef(onCarModelStatusChange);
+  onStatusRef.current = onCarModelStatusChange;
+
+  useEffect(() => {
+    if (!customCarGlbUrl) {
+      setCustomInstance(null);
+      return;
+    }
+
+    let cancelled = false;
+    onStatusRef.current?.('loading');
+
+    loadCachedGlbTemplate(customCarGlbUrl, 4.15, 'bottom-center', gl)
+      .then((templateRoot) => {
+        if (cancelled) return;
+        const cloned = cloneGlbForTargetInstance(templateRoot, false);
+        setCustomInstance(cloned);
+        onStatusRef.current?.('ready');
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          console.warn('GLB car load error:', err);
+          setCustomInstance(null);
+          onStatusRef.current?.('error');
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [customCarGlbUrl, gl]);
+
+  useEffect(() => {
+    if (!customInstance) return;
+    if (detectSoftwareWebGL()) {
+      advance(performance.now());
+      gl.render(scene, camera);
+    }
+  }, [customInstance, advance, gl, scene, camera]);
 
   // 1. Aerodynamic ExtrudeGeometry body silhouette (profile in XY, extruded along Z = width)
   const { bodyGeo, cabinGeo } = useMemo(() => {
     const isSuv = variant === 'suv';
     const bShape = new THREE.Shape();
-    // Profile along X (+X = front, -X = rear), Y = height above ground
     bShape.moveTo(-2.05, 0.24);
     bShape.lineTo(-2.1, 0.62);
-    bShape.quadraticCurveTo(-2.08, 0.84, -1.85, 0.88); // rear bumper/trunk
-    bShape.lineTo(-1.32, isSuv ? 1.38 : 1.02); // rear pillar or deck
+    bShape.quadraticCurveTo(-2.08, 0.84, -1.85, 0.88);
+    bShape.lineTo(-1.32, isSuv ? 1.38 : 1.02);
     if (isSuv) {
-      bShape.lineTo(0.45, 1.42); // long SUV roofline
+      bShape.lineTo(0.45, 1.42);
     } else {
-      bShape.lineTo(-0.78, 1.34); // fastback rear window
-      bShape.lineTo(0.28, 1.35); // sedan roofline
+      bShape.lineTo(-0.78, 1.34);
+      bShape.lineTo(0.28, 1.35);
     }
-    bShape.lineTo(0.95, 0.96); // raked windshield
-    bShape.quadraticCurveTo(1.55, 0.92, 2.02, 0.72); // sculpted hood
-    bShape.quadraticCurveTo(2.14, 0.56, 2.08, 0.24); // front splitter
+    bShape.lineTo(0.95, 0.96);
+    bShape.quadraticCurveTo(1.55, 0.92, 2.02, 0.72);
+    bShape.quadraticCurveTo(2.14, 0.56, 2.08, 0.24);
     bShape.closePath();
 
     const body = new THREE.ExtrudeGeometry(bShape, {
@@ -43,12 +92,10 @@ export function RealisticCityCar({
       bevelSize: 0.06,
       bevelSegments: 3,
     });
-    // Center width along Z, then rotate so +X_shape maps to +Z_world (forward)
     body.translate(0, 0, -0.78);
     body.rotateY(-Math.PI / 2);
     body.computeVertexNormals();
 
-    // Separate inset tinted glass greenhouse canopy
     const gShape = new THREE.Shape();
     gShape.moveTo(-1.42, 0.92);
     if (isSuv) {
@@ -131,7 +178,7 @@ export function RealisticCityCar({
   }, [bodyGeo, cabinGeo, materials]);
 
   useFrame((_, delta) => {
-    if (speed === 0) return;
+    if (speed === 0 || customInstance) return;
     const dt = Math.min(delta, 0.05);
     const omega = (speed / 0.31) * dt;
     for (let i = 0; i < 4; i++) {
@@ -139,6 +186,18 @@ export function RealisticCityCar({
       if (w) w.rotation.x += omega;
     }
   });
+
+  if (customInstance) {
+    return (
+      <group>
+        <primitive object={customInstance} />
+        <mesh position={[0, 0.025, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <planeGeometry args={[2.1, 4.4]} />
+          <meshBasicMaterial color={0x0f172a} transparent opacity={0.3} depthWrite={false} />
+        </mesh>
+      </group>
+    );
+  }
 
   const wheelPositions: [number, number, number][] = [
     [-0.81, 0.3, 1.24],
@@ -198,7 +257,7 @@ export function RealisticCityCar({
         <coneGeometry args={[0.045, 0.14, 6]} />
       </mesh>
 
-      {/* 7. 4 Multi-Part 3D Wheels (Rubber Tire + Brushed Alloy Rim + Hub Cap) */}
+      {/* 7. 4 Multi-Part 3D Wheels */}
       {wheelPositions.map(([wx, wy, wz], idx) => (
         <group
           key={`whl-${idx}`}
@@ -207,15 +266,12 @@ export function RealisticCityCar({
           }}
           position={[wx, wy, wz]}
         >
-          {/* Rubber tire */}
           <mesh rotation={[0, 0, Math.PI / 2]} material={materials.tire} castShadow>
             <cylinderGeometry args={[0.3, 0.3, 0.22, 16]} />
           </mesh>
-          {/* Alloy wheel rim */}
           <mesh rotation={[0, 0, Math.PI / 2]} material={materials.chrome}>
             <cylinderGeometry args={[0.19, 0.19, 0.23, 14]} />
           </mesh>
-          {/* Center axle hub */}
           <mesh rotation={[0, 0, Math.PI / 2]} material={materials.trim}>
             <cylinderGeometry args={[0.065, 0.065, 0.24, 10]} />
           </mesh>

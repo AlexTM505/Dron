@@ -215,3 +215,58 @@ test('cloneGlbForTargetInstance creates independent tank/vehicle clones and dark
 
   assert.ok(wreckedR < intactR * 0.4);
 });
+
+test('sanitizeAndNormalizeGlb preserves large city ground meshes when ignoreOutliers is false', () => {
+  const cityScene = new THREE.Group();
+  const streetGround = new THREE.Mesh(
+    new THREE.BoxGeometry(200, 0.2, 200),
+    new THREE.MeshStandardMaterial({ color: 0x334155 })
+  );
+  const lamp1 = new THREE.Mesh(
+    new THREE.BoxGeometry(0.4, 4, 0.4),
+    new THREE.MeshStandardMaterial({ color: 0xfef08a })
+  );
+  lamp1.position.set(-10, 2, -10);
+  const lamp2 = new THREE.Mesh(
+    new THREE.BoxGeometry(0.4, 4, 0.4),
+    new THREE.MeshStandardMaterial({ color: 0xfef08a })
+  );
+  lamp2.position.set(10, 2, 10);
+  cityScene.add(streetGround, lamp1, lamp2);
+
+  const { root } = sanitizeAndNormalizeGlb(cityScene, 140, 'bottom-center', {
+    ignoreOutliers: false,
+  });
+
+  assert.equal(streetGround.visible, true);
+  const box = new THREE.Box3().setFromObject(root);
+  const size = new THREE.Vector3();
+  const center = new THREE.Vector3();
+  box.getSize(size);
+  box.getCenter(center);
+
+  assert.ok(Math.abs(Math.max(size.x, size.z) - 140) < 0.05);
+  assert.ok(Math.abs(box.min.y) < 0.05);
+  assert.ok(Math.abs(center.x) < 0.05);
+  assert.ok(Math.abs(center.z) < 0.05);
+});
+
+test('sanitizeAndNormalizeGlb preserves distinct hues on bright colored untextured GLB materials', () => {
+  const scene = new THREE.Group();
+  const terracotta = new THREE.MeshStandardMaterial();
+  terracotta.color.setRGB(0.76, 0.36, 0.22);
+  const teal = new THREE.MeshStandardMaterial();
+  teal.color.setRGB(0.12, 0.48, 0.52);
+
+  const towerA = new THREE.Mesh(new THREE.BoxGeometry(8, 18, 8), terracotta);
+  const towerB = new THREE.Mesh(new THREE.BoxGeometry(8, 22, 8), teal);
+  towerB.position.set(16, 0, 0);
+  scene.add(towerA, towerB);
+
+  sanitizeAndNormalizeGlb(scene, 40, 'bottom-center');
+
+  const matA = towerA.material as THREE.MeshStandardMaterial;
+  const matB = towerB.material as THREE.MeshStandardMaterial;
+  assert.ok(matA.color.r > matA.color.b * 2);
+  assert.ok(matB.color.b > matB.color.r * 2);
+});
