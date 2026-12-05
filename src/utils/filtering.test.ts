@@ -1,12 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   calculateCourseProgress,
   filterUAVProfiles,
   formatFlightTimer,
   gradeQuiz,
 } from './filtering';
-import type { Course, UAVProfile, UserProgress } from '../types/uav';
+import { SEED_UAV_PROFILES } from '../data/uavDatabase';
+import type { Course, UAVCountry, UAVProfile, UserProgress } from '../types/uav';
 
 const sampleUAVs: UAVProfile[] = [
   {
@@ -59,6 +62,57 @@ test('filterUAVProfiles filters by country, category, and search query', () => {
   const bySearch = filterUAVProfiles(sampleUAVs, 'baykar', 'Ählisi', 'MALE UUA');
   assert.equal(bySearch.length, 1);
   assert.equal(bySearch[0].id, 'tb2');
+});
+
+test('SEED_UAV_PROFILES covers all countries with unique IDs and unique real photos per drone', () => {
+  assert.ok(SEED_UAV_PROFILES.length >= 85, `Expected >= 85 UAVs, got ${SEED_UAV_PROFILES.length}`);
+
+  const ids = new Set<string>();
+  const imageUrls = new Set<string>();
+  const countries = new Set<UAVCountry>();
+
+  for (const uav of SEED_UAV_PROFILES) {
+    assert.ok(!ids.has(uav.id), `Duplicate UAV id: ${uav.id}`);
+    ids.add(uav.id);
+    countries.add(uav.country);
+
+    assert.ok(
+      uav.imageUrl && uav.imageUrl.startsWith('/src/assets/images/uavs/'),
+      `Missing dedicated photo for ${uav.id}: ${uav.imageUrl}`
+    );
+    assert.ok(
+      !imageUrls.has(uav.imageUrl),
+      `Duplicate shared imageUrl detected for ${uav.id}: ${uav.imageUrl}`
+    );
+    imageUrls.add(uav.imageUrl);
+
+    const diskPath = path.resolve(process.cwd(), uav.imageUrl.slice(1));
+    assert.ok(fs.existsSync(diskPath), `Missing image asset on disk for ${uav.id}: ${diskPath}`);
+    assert.ok(fs.statSync(diskPath).size > 3000, `Suspiciously small image for ${uav.id}: ${diskPath}`);
+  }
+
+  const expectedCountries: UAVCountry[] = [
+    'ABŞ',
+    'Türkiýe',
+    'Russiýa',
+    'Hytaý',
+    'Ysraýyl',
+    'Eýran',
+    'Beýik Britaniýa',
+    'Fransiýa',
+    'Germaniýa',
+    'Ýaponiýa',
+    'Ukraina',
+    'Hindistan',
+    'Günorta Koreýa',
+    'Beýlekiler',
+  ];
+
+  for (const c of expectedCountries) {
+    assert.ok(countries.has(c), `Expected country ${c} in SEED_UAV_PROFILES`);
+    const filtered = filterUAVProfiles(SEED_UAV_PROFILES, '', c, 'Ählisi');
+    assert.ok(filtered.length >= 3, `Expected at least 3 UAVs for ${c}, got ${filtered.length}`);
+  }
 });
 
 test('gradeQuiz computes percentage accurately', () => {

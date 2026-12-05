@@ -18,6 +18,9 @@ export type UAVCountry =
   | 'Fransiýa'
   | 'Germaniýa'
   | 'Ýaponiýa'
+  | 'Ukraina'
+  | 'Hindistan'
+  | 'Günorta Koreýa'
   | 'Beýlekiler';
 
 export type UAVCategory =
@@ -86,6 +89,8 @@ export interface Lesson {
   keyTakeaways: string[];
   diagramType: DiagramType;
   diagramCaption: string;
+  engineeringFormula?: string;
+  engineeringSpecs?: { label: string; value: string }[];
 }
 
 export interface QuizQuestion {
@@ -231,4 +236,6 @@ export interface UserProgress {
   completedMissions: string[];
   totalFlightTimeSec: number;
   totalFlights: number;
+  assembledParts?: string[];
+  completedCodeChallenges?: string[];
 }

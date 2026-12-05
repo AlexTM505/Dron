@@ -13,15 +13,18 @@ interface DatabasePageProps {
 const COUNTRIES: (UAVCountry | 'Ählisi')[] = [
   'Ählisi',
   'ABŞ',
+  'Türkiýe',
   'Russiýa',
   'Hytaý',
-  'Türkiýe',
   'Ysraýyl',
   'Eýran',
   'Beýik Britaniýa',
   'Fransiýa',
   'Germaniýa',
   'Ýaponiýa',
+  'Ukraina',
+  'Hindistan',
+  'Günorta Koreýa',
   'Beýlekiler',
 ];
 
@@ -41,16 +44,38 @@ export function DatabasePage({ uavs, selectedUAVId, onSelectUAV }: DatabasePageP
   const [search, setSearch] = useState('');
   const [country, setCountry] = useState<UAVCountry | 'Ählisi'>('Ählisi');
   const [category, setCategory] = useState<UAVCategory | 'Ählisi'>('Ählisi');
+  const [groupByCountry, setGroupByCountry] = useState(false);
 
   const selectedUAV = useMemo(
     () => uavs.find((u) => u.id === selectedUAVId) ?? null,
     [uavs, selectedUAVId]
   );
 
+  const countryCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const u of uavs) {
+      counts.set(u.country, (counts.get(u.country) ?? 0) + 1);
+    }
+    return counts;
+  }, [uavs]);
+
   const filtered = useMemo(
     () => filterUAVProfiles(uavs, search, country, category),
     [uavs, search, country, category]
   );
+
+  const groupedByCountry = useMemo(() => {
+    const map = new Map<UAVCountry, UAVProfile[]>();
+    for (const u of filtered) {
+      const list = map.get(u.country);
+      if (list) list.push(u);
+      else map.set(u.country, [u]);
+    }
+    return COUNTRIES.filter((c): c is UAVCountry => c !== 'Ählisi' && map.has(c)).map((c) => ({
+      country: c,
+      items: map.get(c) ?? [],
+    }));
+  }, [filtered]);
 
   if (selectedUAV) {
     return (
@@ -214,6 +239,38 @@ export function DatabasePage({ uavs, selectedUAVId, onSelectUAV }: DatabasePageP
     );
   }
 
+  const renderCard = (uav: UAVProfile) => (
+    <button
+      key={uav.id}
+      type="button"
+      onClick={() => onSelectUAV(uav.id)}
+      className="text-left bg-white border border-slate-200 hover:border-sky-300 rounded-xl overflow-hidden transition-colors flex flex-col justify-between"
+    >
+      <div>
+        <MediaVisual
+          imageUrl={uav.imageUrl}
+          alt={uav.name}
+          silhouette={uav.silhouette}
+          subtitle={uav.country}
+          className="w-full h-48 border-b border-slate-200"
+        />
+        <div className="p-5 space-y-2">
+          <div className="text-xs text-slate-500">
+            {uav.country} · {uav.category} · {uav.firstFlight}
+          </div>
+          <h2 className="font-display font-semibold text-base text-slate-900">
+            {uav.name}
+          </h2>
+          <p className="text-sm text-slate-600 line-clamp-2">{uav.summary}</p>
+        </div>
+      </div>
+      <div className="px-5 py-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500 font-mono-tabular">
+        <span className="truncate max-w-[65%]">{uav.manufacturer}</span>
+        <span className="shrink-0">{uav.wingspan}</span>
+      </div>
+    </button>
+  );
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -254,7 +311,7 @@ export function DatabasePage({ uavs, selectedUAVId, onSelectUAV }: DatabasePageP
             >
               {COUNTRIES.map((c) => (
                 <option key={c} value={c}>
-                  {c}
+                  {c === 'Ählisi' ? `Ählisi (${uavs.length})` : `${c} (${countryCounts.get(c) ?? 0})`}
                 </option>
               ))}
             </select>
@@ -278,68 +335,84 @@ export function DatabasePage({ uavs, selectedUAVId, onSelectUAV }: DatabasePageP
             </select>
           </div>
 
+          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+            <button
+              type="button"
+              onClick={() => setGroupByCountry(false)}
+              className={`px-3 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                !groupByCountry
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Ähli sanaw
+            </button>
+            <button
+              type="button"
+              onClick={() => setGroupByCountry(true)}
+              className={`px-3 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                groupByCountry
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Ýurtlar boýunça
+            </button>
+          </div>
+
           <span className="text-xs text-slate-500 ml-auto font-mono-tabular">
             Jemi tapylan: {filtered.length}
           </span>
         </div>
 
         {/* Country Quick Filter Buttons */}
-        <div className="flex items-center gap-1.5 flex-wrap pt-1 border-t border-slate-100">
-          {COUNTRIES.map((c) => (
-            <button
-              key={c}
-              type="button"
-              onClick={() => setCountry(c)}
-              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                country === c
-                  ? 'bg-sky-600 text-white'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-              }`}
-            >
-              {c}
-            </button>
-          ))}
+        <div className="flex items-center gap-1.5 flex-wrap pt-2 border-t border-slate-100">
+          {COUNTRIES.map((c) => {
+            const count = c === 'Ählisi' ? uavs.length : countryCounts.get(c) ?? 0;
+            return (
+              <button
+                key={c}
+                type="button"
+                onClick={() => setCountry(c)}
+                className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 font-mono-tabular ${
+                  country === c
+                    ? 'bg-sky-600 text-white'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                {c} · {count}
+              </button>
+            );
+          })}
         </div>
       </div>
 
-      {/* Results Grid */}
+      {/* Results */}
       {filtered.length === 0 ? (
         <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-sm text-slate-600">
           Saýlanan süzgüçler boýunça UUA tapylmady.
         </div>
+      ) : groupByCountry ? (
+        <div className="space-y-8">
+          {groupedByCountry.map((group) => (
+            <section key={group.country} className="space-y-3">
+              <div className="flex items-baseline justify-between border-b border-slate-200 pb-2">
+                <h2 className="font-display font-bold text-xl text-slate-900">
+                  {group.country}
+                </h2>
+                <span className="text-xs text-slate-500 font-mono-tabular">
+                  {group.items.length} model
+                </span>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                {group.items.map(renderCard)}
+              </div>
+            </section>
+          ))}
+        </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {filtered.map((uav) => (
-            <button
-              key={uav.id}
-              type="button"
-              onClick={() => onSelectUAV(uav.id)}
-              className="text-left bg-white border border-slate-200 hover:border-sky-300 rounded-xl overflow-hidden transition-colors flex flex-col justify-between"
-            >
-              <div>
-                <MediaVisual
-                  imageUrl={uav.imageUrl}
-                  alt={uav.name}
-                  silhouette={uav.silhouette}
-                  subtitle={uav.country}
-                  className="w-full h-44 border-b border-slate-200"
-                />
-                <div className="p-5 space-y-2">
-                  <div className="text-xs text-slate-500">
-                    {uav.country} · {uav.category} · {uav.firstFlight}
-                  </div>
-                  <h2 className="font-display font-semibold text-base text-slate-900">
-                    {uav.name}
-                  </h2>
-                  <p className="text-sm text-slate-600 line-clamp-2">{uav.summary}</p>
-                </div>
-              </div>
-              <div className="px-5 py-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500 font-mono-tabular">
-                <span>{uav.manufacturer}</span>
-                <span>{uav.wingspan}</span>
-              </div>
-            </button>
-          ))}
+          {filtered.map(renderCard)}
         </div>
       )}
     </div>

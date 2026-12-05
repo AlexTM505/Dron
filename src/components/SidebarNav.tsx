@@ -67,11 +67,11 @@ export function SidebarNav({
               }}
               className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors text-left ${
                 active
-                  ? 'bg-sky-50 text-sky-700'
+                  ? 'bg-emerald-50 text-emerald-800'
                   : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
               }`}
             >
-              <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-sky-600' : 'text-slate-400'}`} />
+              <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-emerald-700' : 'text-slate-400'}`} />
               <span className="truncate">{item.label}</span>
             </button>
           );

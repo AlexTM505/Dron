@@ -80,6 +80,30 @@ export default function App() {
     });
   }, []);
 
+  const handleUpdateAssembledParts = useCallback((parts: string[]) => {
+    setProgress((prev) => {
+      const next: UserProgress = {
+        ...prev,
+        assembledParts: parts,
+      };
+      saveUserProgress(next);
+      return next;
+    });
+  }, []);
+
+  const handleCompleteCodeChallenge = useCallback((challengeId: string) => {
+    setProgress((prev) => {
+      const existing = prev.completedCodeChallenges ?? [];
+      if (existing.includes(challengeId)) return prev;
+      const next: UserProgress = {
+        ...prev,
+        completedCodeChallenges: [...existing, challengeId],
+      };
+      saveUserProgress(next);
+      return next;
+    });
+  }, []);
+
   const handleRecordFlight = useCallback(
     (stats: { durationSec: number; missionId?: string; completed: boolean }) => {
       setProgress((prev) => {
@@ -191,6 +215,7 @@ export default function App() {
               featuredCourses={courses.slice(0, 3)}
               missions={TRAINING_MISSIONS}
               totalUAVCount={uavs.length}
+              totalCountryCount={new Set(uavs.map((u) => u.country)).size}
               totalCourseCount={courses.length}
             />
           )}
@@ -212,6 +237,8 @@ export default function App() {
               onCompleteLesson={handleCompleteLesson}
               onSaveQuizScore={handleSaveQuizScore}
               onLaunchMission={handleLaunchMission}
+              onUpdateAssembledParts={handleUpdateAssembledParts}
+              onCompleteCodeChallenge={handleCompleteCodeChallenge}
             />
           )}
 

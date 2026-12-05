@@ -32,6 +32,8 @@ export const DEFAULT_USER_PROGRESS: UserProgress = {
   completedMissions: [],
   totalFlightTimeSec: 0,
   totalFlights: 0,
+  assembledParts: [],
+  completedCodeChallenges: [],
 };
 
 export function loadLocalUAVs(seed: UAVProfile[]): UAVProfile[] {
@@ -39,7 +41,37 @@ export function loadLocalUAVs(seed: UAVProfile[]): UAVProfile[] {
     const raw = localStorage.getItem(STORAGE_KEYS.uavs);
     if (!raw) return seed;
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : seed;
+    if (!Array.isArray(parsed) || parsed.length === 0) return seed;
+
+    const seedById = new Map(seed.map((item) => [item.id, item]));
+    const seenIds = new Set<string>();
+    const merged: UAVProfile[] = [];
+
+    for (const item of parsed as UAVProfile[]) {
+      if (!item || typeof item.id !== 'string') continue;
+      const seedMatch = seedById.get(item.id);
+      if (!seedMatch && typeof item.imageUrl === 'string' && item.imageUrl.startsWith('/src/assets/images/uav_')) {
+        continue;
+      }
+      seenIds.add(item.id);
+      merged.push(
+        seedMatch
+          ? {
+              ...seedMatch,
+              ...item,
+              imageUrl: seedMatch.imageUrl ?? item.imageUrl,
+            }
+          : item
+      );
+    }
+
+    for (const s of seed) {
+      if (!seenIds.has(s.id)) {
+        merged.push(s);
+      }
+    }
+
+    return merged;
   } catch {
     return seed;
   }
@@ -58,7 +90,26 @@ export function loadLocalCourses(seed: Course[]): Course[] {
     const raw = localStorage.getItem(STORAGE_KEYS.courses);
     if (!raw) return seed;
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : seed;
+    if (!Array.isArray(parsed) || parsed.length === 0) return seed;
+
+    const seedById = new Map(seed.map((c) => [c.id, c]));
+    const seenIds = new Set<string>();
+    const merged: Course[] = [];
+
+    for (const item of parsed as Course[]) {
+      if (!item || typeof item.id !== 'string') continue;
+      seenIds.add(item.id);
+      const seedMatch = seedById.get(item.id);
+      merged.push(seedMatch ? seedMatch : item);
+    }
+
+    for (const s of seed) {
+      if (!seenIds.has(s.id)) {
+        merged.push(s);
+      }
+    }
+
+    return merged;
   } catch {
     return seed;
   }
@@ -83,6 +134,10 @@ export function loadUserProgress(): UserProgress {
       completedMissions: Array.isArray(parsed.completedMissions) ? parsed.completedMissions : [],
       totalFlightTimeSec: Number(parsed.totalFlightTimeSec) || 0,
       totalFlights: Number(parsed.totalFlights) || 0,
+      assembledParts: Array.isArray(parsed.assembledParts) ? parsed.assembledParts : [],
+      completedCodeChallenges: Array.isArray(parsed.completedCodeChallenges)
+        ? parsed.completedCodeChallenges
+        : [],
     };
   } catch {
     return DEFAULT_USER_PROGRESS;

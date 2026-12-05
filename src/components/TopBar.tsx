@@ -47,7 +47,7 @@ export function TopBar({ activeSection, onSelect, onOpenMobileMenu }: TopBarProp
               onClick={() => onSelect(link.id)}
               className={`text-sm font-medium whitespace-nowrap shrink-0 transition-colors pb-0.5 border-b-2 ${
                 active
-                  ? 'text-sky-700 border-sky-600'
+                  ? 'text-emerald-700 border-emerald-700'
                   : 'text-slate-600 border-transparent hover:text-slate-900'
               }`}
             >
@@ -61,7 +61,7 @@ export function TopBar({ activeSection, onSelect, onOpenMobileMenu }: TopBarProp
         <button
           type="button"
           onClick={() => onSelect('simulator')}
-          className="px-3 py-1.5 sm:px-4 sm:py-2 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
+          className="px-3 py-1.5 sm:px-4 sm:py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
         >
           <span className="sm:hidden">Simulyator</span>
           <span className="hidden sm:inline">Simulyatory Başlat</span>

@@ -31,6 +31,9 @@ const COUNTRIES: UAVCountry[] = [
   'Fransiýa',
   'Germaniýa',
   'Ýaponiýa',
+  'Ukraina',
+  'Hindistan',
+  'Günorta Koreýa',
   'Beýlekiler',
 ];
 

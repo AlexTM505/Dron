@@ -1,6 +1,6 @@
 import { ArrowRight, BookOpen, Compass, Cpu, Database, Gamepad2 } from 'lucide-react';
-import { HeroDroneCanvas } from '../components/three/HeroDroneCanvas';
 import { MediaVisual } from '../components/MediaVisual';
+import { TurkmenGolBorder } from '../components/TurkmenGolBorder';
 import type { Course, MissionConfig, NavSection, UAVProfile } from '../types/uav';
 
 interface HomePageProps {
@@ -12,6 +12,7 @@ interface HomePageProps {
   featuredCourses: Course[];
   missions: MissionConfig[];
   totalUAVCount: number;
+  totalCountryCount: number;
   totalCourseCount: number;
 }
 
@@ -24,51 +25,90 @@ export function HomePage({
   featuredCourses,
   missions,
   totalUAVCount,
+  totalCountryCount,
   totalCourseCount,
 }: HomePageProps) {
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-12">
-      {/* Hero Split Section */}
-      <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+      {/* Hero Split Section — Turkmenistan Ak Şäher & Kopetdag Visual Identity */}
+      <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
+        <TurkmenGolBorder />
         <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
-          <div className="lg:col-span-7 p-8 lg:p-12 flex flex-col justify-center space-y-6">
-            <div className="text-xs font-medium text-sky-700 tracking-wide">
-              Aerokosmiki Bilim · 3D Simulyasiýa · Tehnologiýa Ensiklopediýasy
+          <div className="lg:col-span-7 p-8 lg:p-12 flex flex-col justify-between space-y-6">
+            <div className="space-y-5">
+              <div className="text-xs font-semibold text-emerald-700 tracking-wide uppercase">
+                Türkmenistan · Sanly Awiasiýa we UUA Bilim Giňişligi
+              </div>
+
+              <h1 className="font-display font-bold text-3xl sm:text-4xl lg:text-5xl tracking-tight text-slate-900 text-balance leading-[1.12]">
+                Türkmenistanyň UUA Okuw we Awiasiýa Platformasy
+              </h1>
+
+              <p className="text-base text-slate-600 max-w-2xl leading-relaxed">
+                Ak mermerli paýtagtymyz Aşgabadyň häzirki zaman inženerçilik ruhundan ylham
+                alýan bu platforma — brauzerda işleýän 3D kwadrokopter simulyatoryny,
+                türkmen dilindäki UUA Akademiýasyny, tehniki kitaphanany we harby
+                uçarmansyz ulgamlaryň açyk maglumat bazasyny bir ýerde jemleýär.
+              </p>
+
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                <button
+                  type="button"
+                  data-start="true"
+                  onClick={() => onNavigate('simulator')}
+                  className="inline-flex items-center gap-2 px-5 py-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Gamepad2 className="w-4 h-4" />
+                  Simulyatory Başlat
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('academy')}
+                  className="inline-flex items-center gap-2 px-5 py-3 rounded-lg border border-slate-300 bg-white hover:bg-emerald-50/60 hover:border-emerald-300 text-slate-800 text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
+                >
+                  Akademiýa Geç
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
-            <h1 className="font-display font-bold text-3xl sm:text-4xl lg:text-5xl tracking-tight text-slate-900 text-balance leading-[1.12]">
-              UUA Okuw we Dron Tehnologiýa Platformasy
-            </h1>
-
-            <p className="text-base text-slate-600 max-w-2xl leading-relaxed">
-              Brauzerda işleýän 3D kwadrokopter uçuş simulyatoryny, gurluşly UUA Akademiýasyny,
-              tehniki dokumentasiýa kitaphanasyny we dünýäniň harby uçarmansyz ulgamlarynyň açyk
-              maglumat bazasyny birleşdirýän häzirki zaman awiasiýa platformasy.
-            </p>
-
-            <div className="flex flex-wrap items-center gap-3 pt-1">
-              <button
-                type="button"
-                data-start="true"
-                onClick={() => onNavigate('simulator')}
-                className="inline-flex items-center gap-2 px-5 py-3 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
-              >
-                <Gamepad2 className="w-4 h-4" />
-                Simulyatory Başlat
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('academy')}
-                className="inline-flex items-center gap-2 px-5 py-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
-              >
-                Akademiýa Geç
-                <ArrowRight className="w-4 h-4" />
-              </button>
+            <div className="pt-5 border-t border-slate-100 grid grid-cols-3 gap-4 text-xs">
+              <div>
+                <div className="text-slate-500">Paýtagt Giňişligi</div>
+                <div className="mt-0.5 font-semibold text-slate-900">Aşgabat · Köpetdag</div>
+              </div>
+              <div>
+                <div className="text-slate-500">Okuw Dili</div>
+                <div className="mt-0.5 font-semibold text-slate-900">Türkmençe Dolandyryş</div>
+              </div>
+              <div>
+                <div className="text-slate-500">3D Türgenleşik</div>
+                <div className="mt-0.5 font-semibold text-slate-900">Şäher we Açyk Meýdan</div>
+              </div>
             </div>
           </div>
 
-          <div className="lg:col-span-5 h-[360px] lg:h-[440px] bg-slate-100 border-t lg:border-t-0 lg:border-l border-slate-200">
-            <HeroDroneCanvas />
+          <div className="lg:col-span-5 relative min-h-[340px] lg:min-h-[450px] bg-slate-900 border-t lg:border-t-0 lg:border-l border-slate-200 overflow-hidden">
+            <img
+              src="/src/assets/images/turkmenistan_ashgabat_skyline_1796455162481.jpg"
+              alt="Aşgabat, Türkmenistan — ak mermerli binagärlik we Köpetdag gerşi"
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover object-center"
+            />
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/20 to-transparent"
+            />
+            <div className="absolute inset-x-0 bottom-0 p-6 flex items-end justify-between gap-4">
+              <div>
+                <div className="text-[11px] font-semibold tracking-wider uppercase text-amber-300">
+                  Aşgabat · Türkmenistan
+                </div>
+                <div className="mt-1 font-display font-semibold text-base text-white leading-snug">
+                  Ak Mermerli Paýtagt we Ýokary Tehnologiýa Bilimi
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -77,28 +117,28 @@ export function HomePage({
       <section aria-label="Platforma statistikasy" className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white border border-slate-200 rounded-xl p-5">
           <div className="text-xs font-medium text-slate-500">UUA Akademiýasy</div>
-          <div className="mt-1.5 font-display font-bold text-2xl text-slate-900 font-mono-tabular">
+          <div className="mt-1.5 font-display font-bold text-2xl text-emerald-800 font-mono-tabular">
             {totalCourseCount} Kurs
           </div>
           <div className="mt-1 text-xs text-slate-500">Sapaklar, çyzgylar we synaglar</div>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-5">
           <div className="text-xs font-medium text-slate-500">Harby UUA Bazasy</div>
-          <div className="mt-1.5 font-display font-bold text-2xl text-slate-900 font-mono-tabular">
+          <div className="mt-1.5 font-display font-bold text-2xl text-emerald-800 font-mono-tabular">
             {totalUAVCount} Apparat
           </div>
-          <div className="mt-1 text-xs text-slate-500">11 döwlet · 8 kategoriýa</div>
+          <div className="mt-1 text-xs text-slate-500">{totalCountryCount} döwlet · 8 kategoriýa</div>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-5">
           <div className="text-xs font-medium text-slate-500">Tehnologiýa Kitaphanasy</div>
-          <div className="mt-1.5 font-display font-bold text-2xl text-slate-900 font-mono-tabular">
+          <div className="mt-1.5 font-display font-bold text-2xl text-emerald-800 font-mono-tabular">
             15 Bölüm
           </div>
           <div className="mt-1 text-xs text-slate-500">Awionika, sensorlar we AI</div>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-5">
           <div className="text-xs font-medium text-slate-500">Okuw Missiýalary</div>
-          <div className="mt-1.5 font-display font-bold text-2xl text-slate-900 font-mono-tabular">
+          <div className="mt-1.5 font-display font-bold text-2xl text-emerald-800 font-mono-tabular">
             {missions.length} Ssenariý
           </div>
           <div className="mt-1 text-xs text-slate-500">Howpsuz raýat simulýasiýasy</div>
@@ -120,18 +160,18 @@ export function HomePage({
           <button
             type="button"
             onClick={() => onNavigate('academy')}
-            className="text-left bg-white border border-slate-200 hover:border-sky-300 rounded-xl p-5 transition-colors flex flex-col justify-between"
+            className="text-left bg-white border border-slate-200 hover:border-emerald-300 rounded-xl p-5 transition-colors flex flex-col justify-between"
           >
             <div>
-              <BookOpen className="w-5 h-5 text-sky-600" />
+              <BookOpen className="w-5 h-5 text-emerald-700" />
               <h3 className="mt-3 font-display font-semibold text-base text-slate-900">
                 UUA Akademiýasy
               </h3>
               <p className="mt-1.5 text-sm text-slate-600 leading-relaxed">
-                Uçuş fizikasydan LiDAR we kiberhowpsuzlyga çenli 18 sany gurluşly okuw kursy.
+                Uçuş fizikasydan LiDAR we kiberhowpsuzlyga çenli {totalCourseCount} sany gurluşly okuw kursy.
               </p>
             </div>
-            <span className="mt-4 inline-flex items-center gap-1 text-xs font-semibold text-sky-700">
+            <span className="mt-4 inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
               Kurslara seret <ArrowRight className="w-3.5 h-3.5" />
             </span>
           </button>
@@ -139,10 +179,10 @@ export function HomePage({
           <button
             type="button"
             onClick={() => onNavigate('database')}
-            className="text-left bg-white border border-slate-200 hover:border-sky-300 rounded-xl p-5 transition-colors flex flex-col justify-between"
+            className="text-left bg-white border border-slate-200 hover:border-emerald-300 rounded-xl p-5 transition-colors flex flex-col justify-between"
           >
             <div>
-              <Database className="w-5 h-5 text-teal-600" />
+              <Database className="w-5 h-5 text-teal-700" />
               <h3 className="mt-3 font-display font-semibold text-base text-slate-900">
                 Harby UUA Bazasy
               </h3>
@@ -158,10 +198,10 @@ export function HomePage({
           <button
             type="button"
             onClick={() => onNavigate('technology')}
-            className="text-left bg-white border border-slate-200 hover:border-sky-300 rounded-xl p-5 transition-colors flex flex-col justify-between"
+            className="text-left bg-white border border-slate-200 hover:border-emerald-300 rounded-xl p-5 transition-colors flex flex-col justify-between"
           >
             <div>
-              <Cpu className="w-5 h-5 text-sky-600" />
+              <Cpu className="w-5 h-5 text-amber-700" />
               <h3 className="mt-3 font-display font-semibold text-base text-slate-900">
                 Tehnologiýa Kitaphanasy
               </h3>
@@ -169,7 +209,7 @@ export function HomePage({
                 Uçuş dolandyryjylary, IMU, GNSS, termiki kameralar we aragatnaşyk ulgamlary.
               </p>
             </div>
-            <span className="mt-4 inline-flex items-center gap-1 text-xs font-semibold text-sky-700">
+            <span className="mt-4 inline-flex items-center gap-1 text-xs font-semibold text-amber-700">
               Kitaphanany aç <ArrowRight className="w-3.5 h-3.5" />
             </span>
           </button>
@@ -177,10 +217,10 @@ export function HomePage({
           <button
             type="button"
             onClick={() => onNavigate('missions')}
-            className="text-left bg-white border border-slate-200 hover:border-sky-300 rounded-xl p-5 transition-colors flex flex-col justify-between"
+            className="text-left bg-white border border-slate-200 hover:border-emerald-300 rounded-xl p-5 transition-colors flex flex-col justify-between"
           >
             <div>
-              <Compass className="w-5 h-5 text-teal-600" />
+              <Compass className="w-5 h-5 text-emerald-700" />
               <h3 className="mt-3 font-display font-semibold text-base text-slate-900">
                 Okuw Missiýalary
               </h3>
@@ -188,7 +228,7 @@ export function HomePage({
                 Takyk gonuş, şemal durnuklylygy, fotogrammetriýa we gözleg-halas ediş tapşyryklary.
               </p>
             </div>
-            <span className="mt-4 inline-flex items-center gap-1 text-xs font-semibold text-teal-700">
+            <span className="mt-4 inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
               Missiýa saýla <ArrowRight className="w-3.5 h-3.5" />
             </span>
           </button>
@@ -209,7 +249,7 @@ export function HomePage({
           <button
             type="button"
             onClick={() => onNavigate('database')}
-            className="text-sm font-semibold text-sky-700 hover:text-sky-800 whitespace-nowrap shrink-0"
+            className="text-sm font-semibold text-emerald-700 hover:text-emerald-800 whitespace-nowrap shrink-0"
           >
             Ählisini gör
           </button>
@@ -221,7 +261,7 @@ export function HomePage({
               key={uav.id}
               type="button"
               onClick={() => onOpenUAV(uav.id)}
-              className="text-left bg-white border border-slate-200 hover:border-sky-300 rounded-xl overflow-hidden transition-colors flex flex-col"
+              className="text-left bg-white border border-slate-200 hover:border-emerald-300 rounded-xl overflow-hidden transition-colors flex flex-col"
             >
               <MediaVisual
                 imageUrl={uav.imageUrl}
@@ -259,9 +299,9 @@ export function HomePage({
             <button
               type="button"
               onClick={() => onNavigate('academy')}
-              className="text-sm font-semibold text-sky-700 hover:text-sky-800 whitespace-nowrap shrink-0"
+              className="text-sm font-semibold text-emerald-700 hover:text-emerald-800 whitespace-nowrap shrink-0"
             >
-              18 kursyň ählisi
+              {totalCourseCount} kursyň ählisi
             </button>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -270,7 +310,7 @@ export function HomePage({
                 key={course.id}
                 type="button"
                 onClick={() => onOpenCourse(course.id)}
-                className="text-left bg-white border border-slate-200 hover:border-sky-300 rounded-xl overflow-hidden transition-colors flex flex-col"
+                className="text-left bg-white border border-slate-200 hover:border-emerald-300 rounded-xl overflow-hidden transition-colors flex flex-col"
               >
                 <MediaVisual
                   imageUrl={course.imageUrl}
@@ -313,7 +353,7 @@ export function HomePage({
                   <button
                     type="button"
                     onClick={() => onLaunchMission(m.id)}
-                    className="px-3 py-1.5 rounded-md bg-slate-100 hover:bg-sky-50 text-sky-700 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
+                    className="px-3 py-1.5 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
                   >
                     Başlat
                   </button>
@@ -325,9 +365,9 @@ export function HomePage({
           <button
             type="button"
             onClick={() => onNavigate('missions')}
-            className="w-full py-2.5 px-4 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors"
+            className="w-full py-2.5 px-4 rounded-lg border border-slate-200 hover:bg-emerald-50/50 hover:border-emerald-300 text-slate-700 text-xs font-semibold transition-colors"
           >
-            Ähli 9 missiýany gör
+            Ähli {missions.length} missiýany gör
           </button>
         </div>
       </section>

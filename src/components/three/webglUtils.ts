@@ -527,16 +527,22 @@ export function scheduleAfterDraw(
   if (typeof gl.fenceSync === 'function') {
     const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
     gl.flush();
+    const startMs = performance.now();
     const poll = () => {
-      const status = sync ? gl.getSyncParameter(sync, gl.SYNC_STATUS) : gl.SIGNALED;
-      if (status === gl.UNSIGNALED) {
+      let signaled = !sync;
+      if (sync) {
+        gl.flush();
+        const status = gl.getSyncParameter(sync, gl.SYNC_STATUS);
+        signaled = status !== gl.UNSIGNALED;
+      }
+      if (!signaled && performance.now() - startMs < 42) {
         registerHandle(window.setTimeout(poll, 4));
       } else {
         if (sync) gl.deleteSync(sync);
         registerHandle(window.setTimeout(cb, 16));
       }
     };
-    registerHandle(window.setTimeout(poll, 4));
+    registerHandle(window.setTimeout(poll, 8));
   } else {
     registerHandle(window.setTimeout(cb, 16));
   }
